@@ -1,4 +1,5 @@
 const $ = (id) => document.getElementById(id);
+const auth = window.PPOcrAuth;
 
 const fileInput = $('fileInput');
 const dropzone = $('dropzone');
@@ -85,7 +86,7 @@ preview.addEventListener('load', () => {
 async function checkHealth() {
   const badge = $('modelStatus');
   try {
-    const response = await fetch('/health');
+    const response = await fetch('/health', { headers: auth.authHeaders() });
     const data = await response.json();
     if (data.ready) {
       badge.textContent = '模型已就绪';
@@ -126,8 +127,9 @@ async function runAnalysis() {
   form.append('enable_orientation', String($('enableOrientation').checked));
 
   try {
-    const response = await fetch('/v1/analyze', { method: 'POST', body: form });
+    const response = await fetch('/v1/analyze', { method: 'POST', body: form, headers: auth.authHeaders() });
     const data = await response.json();
+    if (response.status === 401) throw new Error('鉴权失败：请检查页面右上角设置的 Auth Token');
     if (!response.ok) throw new Error(data.detail || '识别失败');
     lastResult = data;
     renderResult(data);

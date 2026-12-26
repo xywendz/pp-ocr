@@ -15,6 +15,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
+from .auth import http_auth_required, unauthorized_response
 from .config import get_settings
 from .routers import analyze, health, stream
 from .services.analysis_service import AnalysisService
@@ -49,6 +50,17 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="PP-OCR API", version="1.0.0", lifespan=lifespan)
 
+@app.middleware("http")
+async def auth_middleware(request: Request, call_next):
+    # 页面、静态资源、健康检查与 OpenAPI 保持公开，仅保护 /v1/* 接口
+    settings = getattr(request.app.state, "settings", None) or get_settings()
+    if settings.auth_token and request.url.path.startswith("/v1/"):
+        if not http_auth_required(request, settings.auth_token):
+            return unauthorized_response()
+    return await call_next(request)
+
+
+# CORS 后注册，使其位于中间件栈最外层，保证预检 OPTIONS 不被鉴权拦截
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -56,6 +68,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
 
 app.include_router(health.router)
 app.include_router(analyze.router)

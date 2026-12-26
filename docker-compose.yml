@@ -6,13 +6,17 @@ services:
       args:
         PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.tuna.tsinghua.edu.cn/simple}
     image: pp-ocr-api:latest
+    container_name: pp-ocr-api
     restart: unless-stopped
     init: true
     ports:
       - "${APP_PORT:-8000}:8000"
-    # 所有应用运行配置统一放在 docker.env，避免 compose 文件冗长
+    # 与本地运行共用 .env.example 作为唯一默认配置源，避免重复维护
     env_file:
-      - docker.env
+      - .env
+    # 容器内模型目录与宿主机不同，仅覆盖这一项
+    environment:
+      MODELS_DIR: /app/models
     volumes:
       # 命名卷：首次启动自动从镜像内 /app/models 初始化（构建时已下载模型），容器重建不丢失
       - models:/app/models
@@ -26,7 +30,7 @@ services:
       retries: 3
       start_period: 60s
     # 使用 GPU 时（宿主机需安装 nvidia-container-toolkit，且镜像内需为 CUDA 版 onnxruntime）：
-    # 在 docker.env 中设置 ONNX_PROVIDERS=CUDAExecutionProvider,CPUExecutionProvider 并取消以下注释
+    # 在 .env.example 中设置 ONNX_PROVIDERS=CUDAExecutionProvider,CPUExecutionProvider 并取消以下注释
     # deploy:
     #   resources:
     #     reservations:

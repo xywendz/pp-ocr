@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>PP-OCR 图文识别工作台</title>
-  <link rel="stylesheet" href="/static/style.css" />
+  <link rel="stylesheet" href="/static/style.css?v=2" />
 </head>
 <body>
   <header class="topbar">
@@ -15,9 +15,27 @@
         <p>PP-DocLayout-M + PP-OCRv6 Medium · ONNX Runtime</p>
       </div>
     </div>
-    <div class="brand" style="gap:10px">
+    <div class="topbar-tools">
       <div id="modelStatus" class="status status-loading">模型状态检查中…</div>
-      <a href="/stream" class="status" style="text-decoration:none">实时关键帧识别 →</a>
+      <div class="token-wrap">
+        <button id="tokenSettingsBtn" class="status token-trigger" type="button" aria-expanded="false" aria-controls="tokenPanel">
+          <span id="tokenBtnText">Token 未设置</span>
+        </button>
+        <div id="tokenPanel" class="token-panel" hidden>
+          <div class="token-panel-head">
+            <strong>Auth Token</strong>
+            <button id="closeTokenBtn" class="panel-close" type="button" aria-label="关闭">×</button>
+          </div>
+          <p class="token-hint">保存在本机浏览器 localStorage，鉴权启用后自动随请求发送</p>
+          <input id="authToken" type="password" placeholder="输入鉴权 Token" autocomplete="off" />
+          <div class="token-panel-actions">
+            <button id="saveTokenBtn" class="token-btn token-btn-primary" type="button">保存</button>
+            <button id="clearTokenBtn" class="token-btn" type="button">清除</button>
+          </div>
+          <div id="tokenStatus" class="token-status"></div>
+        </div>
+      </div>
+      <a href="/stream" class="nav-link">实时关键帧识别 <span aria-hidden="true">→</span></a>
     </div>
   </header>
 
@@ -97,6 +115,7 @@
     </section>
   </main>
 
-  <script src="/static/app.js"></script>
+  <script src="/static/auth.js?v=2"></script>
+  <script src="/static/app.js?v=2"></script>
 </body>
 </html>

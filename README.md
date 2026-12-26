@@ -185,13 +185,16 @@ curl -X POST http://127.0.0.1:8000/v1/ocr -F "file=@test.png"
 
 ## 主要配置
 
-复制 `.env.example` 为 `.env` 后按需修改：
+`.env.example` 是本地运行与 Docker 共用的唯一默认配置源（随仓库提交）。本地运行复制为 `.env` 后按需修改（`app/config.py` 读取 `.env`）；Docker 部署直接修改 `.env.example`，`docker-compose.yml` 通过 `env_file` 加载并仅覆盖容器内的 `MODELS_DIR=/app/models`。下表按 `.env.example` 说明：
 
 | 配置项 | 默认值 | 说明 |
 |---|---|---|
 | `MODELS_DIR` | `./models` | 模型目录 |
+| `AUTH_TOKEN` | 空（不启用） | 简单接口鉴权 Token；设置后 `/v1/*` 需携带 token |
 | `STRICT_MODEL_LOAD` | `true` | 模型加载失败时是否终止启动 |
 | `ONNX_PROVIDERS` | `CPUExecutionProvider` | ONNX Runtime providers |
+| `ORT_INTRA_OP_NUM_THREADS` | `0` | ONNX Runtime intra-op 线程数，`0` 为自动；作为环境变量导出时必须为非负整数（不能用 `-1`） |
+| `ORT_INTER_OP_NUM_THREADS` | `0` | ONNX Runtime inter-op 线程数，同上 |
 | `MAX_UPLOAD_SIZE_MB` | `20` | 上传图片大小限制 |
 | `DEFAULT_REGION_TYPES` | `image,chart,header_image,footer_image` | 默认区域类型 |
 | `LAYOUT_BBOX_SCALE_MODE` | `auto` | 版面框坐标模式；如坐标偏小可尝试 `resized` |
@@ -205,6 +208,22 @@ curl -X POST http://127.0.0.1:8000/v1/ocr -F "file=@test.png"
 | `WS_STALE_RESULT_DROP` | `true` | 有更新帧等待时是否抑制过期结果 |
 
 无论是否执行旋转矫正，API 返回的 `bbox` 和 `polygon` 都会映射回用户上传的原图坐标系，Web 页面叠加框也会直接对应原图。
+
+## 接口鉴权（Auth Token）
+
+在 `.env`（本地运行）或 `.env.example`（Docker 部署）中设置 `AUTH_TOKEN` 后即启用简单鉴权，留空则不启用：
+
+- HTTP 接口 `/v1/analyze`、`/v1/layout`、`/v1/ocr`：请求头带 `Authorization: Bearer <token>`，或 `X-Auth-Token: <token>`；缺失或错误返回 `401`。
+- WebSocket `/v1/stream/ocr`：浏览器无法自定义请求头，使用 `ws://host/v1/stream/ocr?token=<token>`；非浏览器客户端也可带 `Authorization: Bearer <token>` 请求头；鉴权失败在握手阶段以 `1008` 关闭。
+- Web 页面（`/` 与 `/stream`）右上角提供 Auth Token 输入框，点击「保存」后写入浏览器 `localStorage`（键名 `pp_ocr_auth_token`），后续请求自动带上；点击「清除」删除本地 token。页面、静态资源与 `/health`、`/ready` 保持公开，便于设置 token 与容器健康检查。
+
+```bash
+curl -X POST http://127.0.0.1:8000/v1/analyze \
+  -H "Authorization: Bearer your-token" \
+  -F "file=@test.png"
+```
+
+该机制仅用于内网/演示场景的简单访问控制，token 明文存储于浏览器 `localStorage`，不替代 HTTPS 与正式认证。
 
 ## Docker
 
@@ -225,7 +244,7 @@ docker compose down -v       # 同时删除 models 卷（镜像更新模型后�
 
 默认访问 <http://127.0.0.1:8000/>；健康检查通过 `/ready` 判断模型是否加载完成。
 
-容器内运行配置统一放在 `docker.env`（随仓库提交，直接修改即可，由 `docker-compose.yml` 的 `env_file` 加载）；其中 `APP_HOST` / `APP_PORT` / `MODELS_DIR` 使用容器内路径，请勿改为宿主机路径。若需调整宿主机映射端口或构建时的 pip 镜像源，在项目根目录 `.env`（复制 `.env.example` 后修改，见「主要配置」）中设置 `APP_PORT` / `PIP_INDEX_URL`，容器内服务端口仍固定为 8000。
+容器运行配置直接修改 `.env.example`（与本地运行共用同一默认配置源，由 `env_file` 加载），仅 `MODELS_DIR` 由 `docker-compose.yml` 覆盖为 `/app/models`，请勿把 `APP_HOST` / `APP_PORT` 改成宿主机路径。若需调整宿主机映射端口或构建时的 pip 镜像源，在项目根目录 `.env`（见「主要配置」）中设置 `APP_PORT` / `PIP_INDEX_URL`，容器内服务端口仍固定为 8000；该 `.env` 不会注入容器，仅用于 Compose 插值。
 
 若想复用宿主机已准备好的 `./models`，在 `docker-compose.yml` 中把 `models:/app/models` 改为 `./models:/app/models`（需先按上文准备模型，否则空目录会覆盖镜像内模型）。
 

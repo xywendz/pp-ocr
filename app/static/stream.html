@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>实时关键帧识别 · PP-OCR</title>
-  <link rel="stylesheet" href="/static/style.css" />
+  <link rel="stylesheet" href="/static/style.css?v=2" />
   <style>
     .stream-grid { display: grid; grid-template-columns: 380px minmax(0, 1fr); gap: 20px; padding: 24px 32px 40px; max-width: 1600px; margin: 0 auto; }
     .video-wrap { position: relative; background: #0f172a; border-radius: 14px; overflow: hidden; min-height: 260px; display: grid; place-items: center; }
@@ -59,7 +59,27 @@
         <p>相机取景与清晰度提示 · 手动上传当前帧 · WebSocket 流式识别</p>
       </div>
     </div>
-    <div class="status"><a href="/" style="color:#fff;text-decoration:none">返回图片上传页</a></div>
+    <div class="topbar-tools">
+      <div class="token-wrap">
+        <button id="tokenSettingsBtn" class="status token-trigger" type="button" aria-expanded="false" aria-controls="tokenPanel">
+          <span id="tokenBtnText">Token 未设置</span>
+        </button>
+        <div id="tokenPanel" class="token-panel" hidden>
+          <div class="token-panel-head">
+            <strong>Auth Token</strong>
+            <button id="closeTokenBtn" class="panel-close" type="button" aria-label="关闭">×</button>
+          </div>
+          <p class="token-hint">保存在本机浏览器 localStorage，鉴权启用后自动随请求发送</p>
+          <input id="authToken" type="password" placeholder="输入鉴权 Token" autocomplete="off" />
+          <div class="token-panel-actions">
+            <button id="saveTokenBtn" class="token-btn token-btn-primary" type="button">保存</button>
+            <button id="clearTokenBtn" class="token-btn" type="button">清除</button>
+          </div>
+          <div id="tokenStatus" class="token-status"></div>
+        </div>
+      </div>
+      <a href="/" class="nav-link"><span aria-hidden="true">←</span> 返回图片上传页</a>
+    </div>
   </header>
 
   <main class="stream-grid">
@@ -139,6 +159,7 @@
     <div id="lightboxInfo" class="lightbox-info"></div>
   </div>
 
+  <script src="/static/auth.js?v=2"></script>
   <script>
     (() => {
       const $ = (id) => document.getElementById(id);
@@ -151,12 +172,13 @@
 
       let ws = null, stream = null, running = false, frameId = 0, lastShownId = -1;
       let localScanned = 0, localSent = 0, prevGray = null;
-      let busy = false;
+      let busy = false, authFailed = false, openedOnce = false;
       const MAX_FRAMES = 24;
       const frames = [];
       const STATUS_LABELS = { pending: '识别中', done: '已识别', skipped: '已跳过(丢帧)', error: '失败' };
 
-      const wsUrl = () => (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/v1/stream/ocr';
+      const wsUrl = () => (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host
+        + '/v1/stream/ocr' + window.PPOcrAuth.authQuery();
 
       function showError(msg) {
         $('errorBox').textContent = msg;
@@ -168,18 +190,26 @@
       }
 
       function connect() {
+        if (authFailed) return;
         if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
         ws = new WebSocket(wsUrl());
         ws.binaryType = 'arraybuffer';
         badge('', '连接中…');
-        ws.onopen = () => badge('live', 'WebSocket 已连接');
-        ws.onclose = () => {
+        ws.onopen = () => { openedOnce = true; badge('live', 'WebSocket 已连接'); };
+        ws.onclose = (ev) => {
           badge('down', '连接断开');
           busy = false;
           $('loading').hidden = true;
+          if (ev.code === 1008 || (ev.code === 1006 && !openedOnce && window.PPOcrAuth.getAuthToken())) {
+            authFailed = true;
+            showError('鉴权失败：请检查页面右上角设置的 Auth Token');
+            return;
+          }
           if (running) setTimeout(connect, 1500);
         };
-        ws.onerror = () => showError('WebSocket 连接失败，请确认服务已启动');
+        ws.onerror = () => showError(window.PPOcrAuth.getAuthToken()
+          ? 'WebSocket 连接失败，请确认服务已启动且 Auth Token 正确'
+          : 'WebSocket 连接失败，请确认服务已启动');
         ws.onmessage = (ev) => {
           if (typeof ev.data !== 'string') return;
           let msg;
@@ -489,6 +519,19 @@
       $('lightbox').addEventListener('click', () => $('lightbox').classList.remove('show'));
       document.addEventListener('keydown', (ev) => {
         if (ev.key === 'Escape') $('lightbox').classList.remove('show');
+      });
+      window.addEventListener('auth-token-changed', () => {
+        authFailed = false;
+        openedOnce = false;
+        showError('');
+        if (ws) {
+          const old = ws;
+          ws = null;
+          old.onclose = null;
+          old.onerror = null;
+          old.close();
+        }
+        connect();
       });
       connect();
     })();

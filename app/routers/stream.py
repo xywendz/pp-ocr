@@ -6,6 +6,7 @@ import logging
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
+from ..auth import UNAUTHORIZED_DETAIL, ws_auth_required
 from ..services.frame_pipeline import FramePipeline, parse_frame
 
 logger = logging.getLogger(__name__)
@@ -24,6 +25,10 @@ async def _send_safe(websocket: WebSocket, message: dict) -> None:
 async def stream_ocr(websocket: WebSocket):
     settings = websocket.app.state.settings
     pipeline: FramePipeline = websocket.app.state.frame_pipeline
+
+    if not ws_auth_required(websocket, settings.auth_token):
+        await websocket.close(code=1008, reason=UNAUTHORIZED_DETAIL)
+        return
 
     if not pipeline.can_accept():
         await websocket.close(code=1013, reason="服务连接数已达上限")

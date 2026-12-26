@@ -1,13 +1,36 @@
 from __future__ import annotations
 
+import logging
 import os
 from functools import lru_cache
 from pathlib import Path
 from typing import List
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+logger = logging.getLogger(__name__)
+
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
+ORT_THREAD_ENV_VARS = ("ORT_INTRA_OP_NUM_THREADS", "ORT_INTER_OP_NUM_THREADS")
+
+
+def _sanitize_ort_thread_env() -> None:
+    """ONNX Runtime 直接读取这两个环境变量且要求非负整数，-1 会导致会话创建失败。"""
+    for name in ORT_THREAD_ENV_VARS:
+        raw = os.getenv(name)
+        if raw is None:
+            continue
+        try:
+            value = int(raw.strip())
+        except ValueError:
+            continue
+        if value < 0:
+            logger.warning("%s=%s 无效，ONNX Runtime 要求非负整数，已自动改为 0", name, raw)
+            os.environ[name] = "0"
+
+
+_sanitize_ort_thread_env()
 
 
 class Settings(BaseSettings):
@@ -22,13 +45,20 @@ class Settings(BaseSettings):
     app_host: str = "0.0.0.0"
     app_port: int = 8000
     log_level: str = "info"
+    auth_token: str = ""
 
     models_dir: str = "./models"
     strict_model_load: bool = True
 
     onnx_providers: str = "CPUExecutionProvider"
-    ort_intra_op_num_threads: int = -1
-    ort_inter_op_num_threads: int = -1
+    ort_intra_op_num_threads: int = 0
+    ort_inter_op_num_threads: int = 0
+
+    @field_validator("ort_intra_op_num_threads", "ort_inter_op_num_threads", mode="before")
+    @classmethod
+    def _non_negative_ort_threads(cls, value):
+        parsed = int(value)
+        return 0 if parsed < 0 else parsed
 
     max_upload_size_mb: int = 20
     default_region_types: str = "image,chart,header_image,footer_image"
