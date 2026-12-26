@@ -1,0 +1,497 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>实时关键帧识别 · PP-OCR</title>
+  <link rel="stylesheet" href="/static/style.css" />
+  <style>
+    .stream-grid { display: grid; grid-template-columns: 380px minmax(0, 1fr); gap: 20px; padding: 24px 32px 40px; max-width: 1600px; margin: 0 auto; }
+    .video-wrap { position: relative; background: #0f172a; border-radius: 14px; overflow: hidden; min-height: 260px; display: grid; place-items: center; }
+    .video-wrap video { width: 100%; display: block; }
+    .video-badge { position: absolute; left: 10px; top: 10px; padding: 4px 10px; border-radius: 999px; background: rgba(15,23,42,.72); color: #fff; font-size: 12px; }
+    .metrics { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin: 14px 0; }
+    .metric { padding: 9px 11px; border: 1px solid var(--line); border-radius: 10px; background: #fbfcff; }
+    .metric span { display: block; color: var(--muted); font-size: 11px; }
+    .metric strong { font-size: 15px; }
+    .btn-row { display: flex; gap: 10px; margin-top: 16px; }
+    .btn-row .primary { margin-top: 0; }
+    .secondary { flex: 1; padding: 12px 16px; border: 1px solid var(--line); border-radius: 12px; background: #fff; color: var(--ink); font-size: 14px; cursor: pointer; }
+    .secondary:hover { border-color: var(--brand); color: var(--brand); }
+    .conn { display: inline-block; padding: 3px 9px; border-radius: 999px; font-size: 12px; background: var(--brand-soft); color: var(--brand); }
+    .conn.live { background: #dcfce7; color: var(--ok); }
+    .conn.down { background: #fef2f2; color: var(--danger); }
+    .result-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
+    .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0; }
+    .chip { padding: 4px 9px; border-radius: 8px; background: var(--brand-soft); color: var(--brand); font-size: 12px; }
+    .frame-strip-head { display: flex; justify-content: space-between; align-items: center; margin-top: 14px; }
+    .frame-strip-head h3 { margin: 0; font-size: 13px; color: var(--muted); font-weight: 600; }
+    .mini-btn { padding: 4px 10px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--muted); font-size: 12px; cursor: pointer; }
+    .mini-btn:hover { border-color: var(--brand); color: var(--brand); }
+    .frame-strip { display: flex; gap: 10px; overflow-x: auto; padding: 10px 2px 12px; min-height: 132px; }
+    .frame-empty { color: var(--muted); font-size: 12px; align-self: center; }
+    .frame-card { flex: 0 0 136px; border: 1px solid var(--line); border-radius: 10px; background: #fbfcff; padding: 6px; cursor: pointer; transition: border-color .15s; }
+    .frame-card:hover { border-color: var(--brand); }
+    .frame-card.done { border-color: #86efac; }
+    .frame-card.skipped { opacity: .62; }
+    .frame-card.error { border-color: #fca5a5; }
+    .frame-thumb { display: block; width: 100%; height: 72px; object-fit: cover; border-radius: 6px; background: #0f172a; }
+    .frame-meta { margin-top: 6px; color: var(--muted); font-size: 11px; line-height: 1.45; }
+    .frame-status { display: inline-block; margin-top: 4px; padding: 1px 6px; border-radius: 6px; font-size: 11px; }
+    .frame-status.pending { background: #e0e7ff; color: #4338ca; }
+    .frame-status.done { background: #dcfce7; color: #15803d; }
+    .frame-status.skipped { background: #f1f5f9; color: #64748b; }
+    .frame-status.error { background: #fee2e2; color: #b91c1c; }
+    .frame-result-btn { margin-left: 4px; padding: 1px 6px; border: 0; border-radius: 6px; background: var(--brand-soft); color: var(--brand); font-size: 11px; cursor: pointer; }
+    .lightbox { position: fixed; inset: 0; background: rgba(15,23,42,.84); display: none; align-items: center; justify-content: center; padding: 24px; z-index: 50; }
+    .lightbox.show { display: flex; }
+    .lightbox img { max-width: 94vw; max-height: 86vh; border-radius: 10px; box-shadow: 0 20px 60px rgba(0,0,0,.4); }
+    .lightbox-info { position: absolute; left: 16px; bottom: 16px; color: #fff; font-size: 12px; background: rgba(0,0,0,.5); padding: 6px 10px; border-radius: 8px; }
+    @media (max-width: 980px) { .stream-grid { grid-template-columns: 1fr; padding: 18px; } }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark">OCR</span>
+      <div>
+        <h1>实时关键帧识别</h1>
+        <p>相机取景与清晰度提示 · 手动上传当前帧 · WebSocket 流式识别</p>
+      </div>
+    </div>
+    <div class="status"><a href="/" style="color:#fff;text-decoration:none">返回图片上传页</a></div>
+  </header>
+
+  <main class="stream-grid">
+    <section class="panel">
+      <div class="result-head">
+        <h2>1. 相机与手动上传</h2>
+        <span id="connBadge" class="conn down">未连接</span>
+      </div>
+      <div class="video-wrap">
+        <video id="video" playsinline muted autoplay></video>
+        <div id="videoBadge" class="video-badge">相机未启动</div>
+      </div>
+
+      <div class="metrics">
+        <div class="metric"><span>清晰度分 (Laplacian 方差)</span><strong id="sharpVal">--</strong></div>
+        <div class="metric"><span>帧间变化 (MAD)</span><strong id="madVal">--</strong></div>
+        <div class="metric"><span>预览帧 / 上传帧数</span><strong id="localVal">0 / 0</strong></div>
+        <div class="metric"><span>服务端丢弃 / 已处理</span><strong id="serverVal">0 / 0</strong></div>
+      </div>
+
+      <div class="form-grid">
+        <label>识别模式
+          <select id="mode">
+            <option value="analyze" selected>综合识别（版面 + 文字）</option>
+            <option value="ocr">只识别文字（更快）</option>
+            <option value="layout">只检测区域</option>
+          </select>
+        </label>
+        <label>清晰度阈值 <span id="sharpThVal">120</span>
+          <input id="sharpTh" type="range" min="20" max="500" step="10" value="120" />
+        </label>
+        <label>最大帧间变化 MAD <span id="madThVal">6</span>
+          <input id="madTh" type="range" min="1" max="30" step="1" value="6" />
+        </label>
+        <label>上传长边上限 <span id="sideVal">1280</span> px
+          <input id="side" type="range" min="640" max="1920" step="160" value="1280" />
+        </label>
+        <label class="checkbox"><input id="orientation" type="checkbox" /> 启用方向矫正（默认关闭，减少服务端压力）</label>
+      </div>
+
+      <div class="btn-row">
+        <button id="toggleBtn" class="primary" type="button">启动相机</button>
+        <button id="snapBtn" class="secondary" type="button">上传当前帧</button>
+      </div>
+      <div id="errorBox" class="error" hidden></div>
+    </section>
+
+    <section class="panel">
+      <div class="result-head">
+        <h2>2. 实时识别结果</h2>
+        <div id="summary" class="summary">等待关键帧…</div>
+      </div>
+      <div class="frame-strip-head">
+        <h3>上传关键帧（点击查看大图，点击"结果"切换该帧识别内容） <span id="frameCount">0</span></h3>
+        <button id="clearFramesBtn" class="mini-btn" type="button">清空</button>
+      </div>
+      <div id="frameStrip" class="frame-strip"><div class="frame-empty">尚无上传的关键帧</div></div>
+      <div id="chips" class="chips"></div>
+      <div id="loading" class="loading" hidden>关键帧推理中（新帧会覆盖排队中的旧帧）…</div>
+      <div class="tabs">
+        <button class="tab active" data-tab="texts">文字结果</button>
+        <button class="tab" data-tab="markdown">排版文本</button>
+        <button class="tab" data-tab="json">原始 JSON</button>
+      </div>
+      <div class="tab-content">
+        <div id="tab-texts" class="tab-pane active">
+          <table><thead><tr><th>ID</th><th>文字</th><th>置信度</th><th>位置</th></tr></thead><tbody id="textRows"></tbody></table>
+        </div>
+        <div id="tab-markdown" class="tab-pane"><pre id="markdownOutput"></pre></div>
+        <div id="tab-json" class="tab-pane"><pre id="jsonOutput"></pre></div>
+      </div>
+    </section>
+  </main>
+
+  <div id="lightbox" class="lightbox" role="dialog" aria-label="关键帧大图预览">
+    <img id="lightboxImg" alt="关键帧预览" />
+    <div id="lightboxInfo" class="lightbox-info"></div>
+  </div>
+
+  <script>
+    (() => {
+      const $ = (id) => document.getElementById(id);
+      const video = $('video');
+      const evalCanvas = document.createElement('canvas');
+      evalCanvas.width = 320; evalCanvas.height = 240;
+      const evalCtx = evalCanvas.getContext('2d', { willReadFrequently: true });
+      const sendCanvas = document.createElement('canvas');
+      const sendCtx = sendCanvas.getContext('2d');
+
+      let ws = null, stream = null, running = false, frameId = 0, lastShownId = -1;
+      let localScanned = 0, localSent = 0, prevGray = null;
+      let busy = false;
+      const MAX_FRAMES = 24;
+      const frames = [];
+      const STATUS_LABELS = { pending: '识别中', done: '已识别', skipped: '已跳过(丢帧)', error: '失败' };
+
+      const wsUrl = () => (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/v1/stream/ocr';
+
+      function showError(msg) {
+        $('errorBox').textContent = msg;
+        $('errorBox').hidden = !msg;
+      }
+      function badge(state, text) {
+        $('connBadge').className = 'conn ' + state;
+        $('connBadge').textContent = text;
+      }
+
+      function connect() {
+        if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
+        ws = new WebSocket(wsUrl());
+        ws.binaryType = 'arraybuffer';
+        badge('', '连接中…');
+        ws.onopen = () => badge('live', 'WebSocket 已连接');
+        ws.onclose = () => {
+          badge('down', '连接断开');
+          busy = false;
+          $('loading').hidden = true;
+          if (running) setTimeout(connect, 1500);
+        };
+        ws.onerror = () => showError('WebSocket 连接失败，请确认服务已启动');
+        ws.onmessage = (ev) => {
+          if (typeof ev.data !== 'string') return;
+          let msg;
+          try { msg = JSON.parse(ev.data); } catch (_) { return; }
+          if (msg.type === 'hello') {
+            sendConfig();
+          } else if (msg.type === 'stats') {
+            $('serverVal').textContent = `${msg.dropped_frames} / ${msg.processed_frames}`;
+          } else if (msg.type === 'error') {
+            busy = false;
+            $('loading').hidden = true;
+            showError(`[${msg.code}] ${msg.detail}`);
+            markFrameError(msg);
+          } else if (msg.type === 'result') {
+            busy = false;
+            $('loading').hidden = true;
+            applyResult(msg);
+            if (msg.frame_id < lastShownId) return;
+            lastShownId = msg.frame_id;
+            renderResult(msg);
+          }
+        };
+      }
+
+      function sendConfig() {
+        if (!ws || ws.readyState !== WebSocket.OPEN) return;
+        ws.send(JSON.stringify({
+          type: 'config',
+          config: { mode: $('mode').value, enable_orientation: $('orientation').checked }
+        }));
+      }
+
+      function metrics(gray) {
+        const w = evalCanvas.width, h = evalCanvas.height;
+        let sum = 0, bright = 0, over = 0;
+        const lap = new Float32Array(w * h);
+        for (let y = 1; y < h - 1; y++) {
+          for (let x = 1; x < w - 1; x++) {
+            const i = y * w + x;
+            const v = gray[i];
+            sum += v;
+            if (v > 245) over++;
+            lap[i] = gray[i - w] + gray[i + w] + gray[i - 1] + gray[i + 1] - 4 * v;
+          }
+        }
+        const n = (w - 2) * (h - 2);
+        const mean = sum / n;
+        let lapMean = 0;
+        for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) lapMean += lap[y * w + x];
+        lapMean /= n;
+        let variance = 0;
+        for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+          const d = lap[y * w + x] - lapMean;
+          variance += d * d;
+        }
+        variance /= n;
+        let mad = 255;
+        if (prevGray) {
+          let diff = 0;
+          for (let i = 0; i < gray.length; i++) diff += Math.abs(gray[i] - prevGray[i]);
+          mad = diff / gray.length;
+        }
+        prevGray = new Uint8ClampedArray(gray);
+        return { sharpness: variance, mad, mean, overRatio: over / n };
+      }
+
+      function encodeJpegAndSend(qualityScore) {
+        if (!ws || ws.readyState !== WebSocket.OPEN) return;
+        if (ws.bufferedAmount > 256 * 1024) return;
+        const vw = video.videoWidth, vh = video.videoHeight;
+        if (!vw || !vh) return;
+        const id = ++frameId;
+        const maxSide = Number($('side').value);
+        const scale = Math.min(1, maxSide / Math.max(vw, vh));
+        sendCanvas.width = Math.round(vw * scale);
+        sendCanvas.height = Math.round(vh * scale);
+        sendCtx.drawImage(video, 0, 0, sendCanvas.width, sendCanvas.height);
+        const width = sendCanvas.width, height = sendCanvas.height;
+        sendCanvas.toBlob((blob) => {
+          if (!blob || !ws || ws.readyState !== WebSocket.OPEN) return;
+          blob.arrayBuffer().then((buf) => {
+            const jpeg = new Uint8Array(buf);
+            const flags = 0x01 | ({ ocr: 0x00, analyze: 0x02, layout: 0x04 }[$('mode').value] ?? 0x02)
+              | ($('orientation').checked ? 0x08 : 0x10);
+            const header = new ArrayBuffer(32);
+            const dv = new DataView(header);
+            dv.setUint8(0, 0x50); dv.setUint8(1, 0x4F);
+            dv.setUint8(2, 1); dv.setUint8(3, flags);
+            dv.setBigUint64(4, BigInt(id));
+            dv.setBigUint64(12, BigInt(Date.now()));
+            dv.setUint16(20, Math.min(1000, Math.round(qualityScore)));
+            dv.setUint32(22, jpeg.length);
+            const out = new Uint8Array(32 + jpeg.length);
+            out.set(new Uint8Array(header), 0);
+            out.set(jpeg, 32);
+            ws.send(out);
+            localSent++;
+            busy = true;
+            $('loading').hidden = false;
+            addFrame({
+              id, blob, url: URL.createObjectURL(blob), width, height,
+              size: jpeg.length, sharpness: Math.round(qualityScore),
+              sentAt: Date.now(), status: 'pending', result: null
+            });
+          });
+        }, 'image/jpeg', 0.88);
+      }
+
+      function evaluateLoop() {
+        if (!running) return;
+        if (video.readyState >= 2) {
+          evalCtx.drawImage(video, 0, 0, evalCanvas.width, evalCanvas.height);
+          const data = evalCtx.getImageData(0, 0, evalCanvas.width, evalCanvas.height).data;
+          const gray = new Uint8ClampedArray(evalCanvas.width * evalCanvas.height);
+          for (let i = 0, j = 0; i < data.length; i += 4, j++) {
+            gray[j] = (data[i] * 77 + data[i + 1] * 150 + data[i + 2] * 29) >> 8;
+          }
+          const m = metrics(gray);
+          $('sharpVal').textContent = m.sharpness.toFixed(0);
+          $('madVal').textContent = m.mad.toFixed(1);
+          localScanned++;
+          const sharpOk = m.sharpness >= Number($('sharpTh').value);
+          const stableOk = m.mad <= Number($('madTh').value);
+          const exposureOk = m.mean >= 40 && m.mean <= 220 && m.overRatio < 0.05;
+          $('videoBadge').textContent = sharpOk && stableOk && exposureOk
+            ? '画面清晰稳定，可点击“上传当前帧”'
+            : '保持手机稳定并对焦…';
+          $('localVal').textContent = `${localScanned} / ${localSent}`;
+        }
+        requestAnimationFrame(evaluateLoop);
+      }
+
+      function formatClock(ts) {
+        const d = new Date(ts);
+        const p = (n) => String(n).padStart(2, '0');
+        return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+      }
+
+      function frameCardBody(f) {
+        const sizeKb = (f.size / 1024).toFixed(0);
+        let line2 = `${sizeKb} KB`;
+        if (f.status === 'done') {
+          const ms = Math.round(f.result?.latency_ms?.total || 0);
+          line2 = `${ms} ms · ${(f.result?.data?.texts || []).length} 字`;
+        } else if (f.status === 'error') {
+          line2 = '识别失败';
+        }
+        const btn = f.status === 'done'
+          ? `<button class="frame-result-btn" type="button" data-action="result" data-id="${f.id}">结果</button>`
+          : '';
+        return `<img class="frame-thumb" src="${f.url}" alt="关键帧 ${f.id}" data-action="preview" data-id="${f.id}" />
+          <div class="frame-meta">#${f.id} · ${formatClock(f.sentAt)}<br>${line2}</div>
+          <span class="frame-status ${f.status}">${STATUS_LABELS[f.status] || f.status}</span>${btn}`;
+      }
+
+      function addFrame(entry) {
+        frames.unshift(entry);
+        const strip = $('frameStrip');
+        const empty = strip.querySelector('.frame-empty');
+        if (empty) empty.remove();
+        const card = document.createElement('div');
+        card.className = 'frame-card pending';
+        card.dataset.id = String(entry.id);
+        card.innerHTML = frameCardBody(entry);
+        strip.prepend(card);
+        while (frames.length > MAX_FRAMES) {
+          const old = frames.pop();
+          URL.revokeObjectURL(old.url);
+        }
+        while (strip.children.length > MAX_FRAMES) strip.lastElementChild.remove();
+        $('frameCount').textContent = String(frames.length);
+      }
+
+      function updateFrameCard(entry) {
+        const card = document.querySelector(`.frame-card[data-id="${entry.id}"]`);
+        if (!card) return;
+        card.className = 'frame-card ' + entry.status;
+        card.innerHTML = frameCardBody(entry);
+      }
+
+      function applyResult(msg) {
+        const entry = frames.find((f) => f.id === msg.frame_id);
+        if (entry) {
+          entry.status = 'done';
+          entry.result = msg;
+          updateFrameCard(entry);
+        }
+        frames.forEach((f) => {
+          if (f.status === 'pending' && f.id < msg.frame_id) {
+            f.status = 'skipped';
+            updateFrameCard(f);
+          }
+        });
+      }
+
+      function markFrameError(msg) {
+        if (msg.frame_id === undefined) return;
+        const entry = frames.find((f) => f.id === msg.frame_id);
+        if (entry) {
+          entry.status = 'error';
+          updateFrameCard(entry);
+        }
+      }
+
+      function openLightbox(entry) {
+        $('lightboxImg').src = entry.url;
+        const status = STATUS_LABELS[entry.status] || entry.status;
+        const extra = entry.status === 'done'
+          ? ` · ${Math.round(entry.result?.latency_ms?.total || 0)} ms`
+          : '';
+        $('lightboxInfo').textContent = `关键帧 #${entry.id} · ${entry.width}×${entry.height} · ${(entry.size / 1024).toFixed(0)} KB · 清晰度 ${entry.sharpness} · ${status}${extra}`;
+        $('lightbox').classList.add('show');
+      }
+
+      function clearFrames() {
+        frames.forEach((f) => URL.revokeObjectURL(f.url));
+        frames.length = 0;
+        $('frameStrip').innerHTML = '<div class="frame-empty">尚无上传的关键帧</div>';
+        $('frameCount').textContent = '0';
+      }
+
+      function renderResult(msg) {
+        const data = msg.data || {};
+        const lat = msg.latency_ms || {};
+        const stats = msg.stats || {};
+        const nText = (data.texts || []).length;
+        const nRegion = (data.regions || []).length;
+        $('summary').textContent = `frame #${msg.frame_id} · ${Math.round(lat.total || 0)} ms · 文字 ${nText} / 区域 ${nRegion}`;
+        $('serverVal').textContent = `${stats.dropped_frames ?? 0} / ${stats.processed_frames ?? 0}`;
+        $('chips').innerHTML = [
+          `排队 ${lat.queue ?? 0} ms`, `解码 ${lat.decode ?? 0} ms`,
+          `方向 ${lat.orientation ?? 0} ms`, `版面 ${lat.layout ?? 0} ms`, `OCR ${lat.ocr ?? 0} ms`
+        ].filter((s) => !s.includes('undefined')).map((s) => `<span class="chip">${s}</span>`).join('');
+        $('textRows').innerHTML = (data.texts || []).map((t) =>
+          `<tr><td>${t.id}</td><td>${escapeHtml(t.text)}</td><td>${Number(t.score).toFixed(2)}</td><td>[${(t.bbox || []).map((v) => Math.round(v)).join(', ')}]</td></tr>`
+        ).join('');
+        $('markdownOutput').textContent = data.layout_markdown || '';
+        $('jsonOutput').textContent = JSON.stringify(msg, null, 2);
+      }
+
+      function escapeHtml(s) {
+        return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+      }
+
+      $('toggleBtn').onclick = async () => {
+        if (running) {
+          running = false;
+          if (stream) stream.getTracks().forEach((t) => t.stop());
+          stream = null;
+          video.srcObject = null;
+          $('videoBadge').textContent = '相机已停止';
+          $('toggleBtn').textContent = '启动相机';
+          return;
+        }
+        try {
+          showError('');
+          stream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } },
+            audio: false
+          });
+          video.srcObject = stream;
+          await video.play();
+          running = true;
+          prevGray = null;
+          $('videoBadge').textContent = '实时预览 · 手动上传当前帧';
+          $('toggleBtn').textContent = '停止相机';
+          connect();
+          requestAnimationFrame(evaluateLoop);
+        } catch (err) {
+          showError('无法打开相机：' + err.message + '（需 HTTPS 或 localhost 环境）');
+        }
+      };
+      $('snapBtn').onclick = () => {
+        if (!running) { showError('请先启动相机'); return; }
+        if (!ws || ws.readyState !== WebSocket.OPEN) { showError('WebSocket 未连接，请稍候重试'); return; }
+        showError('');
+        encodeJpegAndSend(Number($('sharpVal').textContent) || 0);
+      };
+      $('mode').onchange = sendConfig;
+      $('orientation').onchange = sendConfig;
+      ['sharpTh', 'madTh', 'side'].forEach((id) => {
+        $(id).oninput = () => {
+          const map = { sharpTh: 'sharpThVal', madTh: 'madThVal', side: 'sideVal' };
+          $(map[id]).textContent = $(id).value;
+        };
+      });
+      document.querySelectorAll('.tab').forEach((tab) => {
+        tab.onclick = () => {
+          document.querySelectorAll('.tab').forEach((t) => t.classList.remove('active'));
+          document.querySelectorAll('.tab-pane').forEach((p) => p.classList.remove('active'));
+          tab.classList.add('active');
+          $('tab-' + tab.dataset.tab).classList.add('active');
+        };
+      });
+      $('frameStrip').addEventListener('click', (ev) => {
+        const actionEl = ev.target.closest('[data-action]');
+        if (!actionEl) return;
+        const entry = frames.find((f) => f.id === Number(actionEl.dataset.id));
+        if (!entry) return;
+        if (actionEl.dataset.action === 'result' && entry.result) {
+          renderResult(entry.result);
+        } else if (actionEl.dataset.action === 'preview') {
+          openLightbox(entry);
+        }
+      });
+      $('clearFramesBtn').onclick = clearFrames;
+      $('lightbox').addEventListener('click', () => $('lightbox').classList.remove('show'));
+      document.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Escape') $('lightbox').classList.remove('show');
+      });
+      connect();
+    })();
+  </script>
+</body>
+</html>

@@ -1,8 +1,14 @@
 from __future__ import annotations
 
 import logging
+import sys
 from contextlib import asynccontextmanager
 from pathlib import Path
+
+if __package__ in (None, ""):
+    # 允许直接运行 python app/main.py（含 IDE 调试本文件）
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+    __package__ = "app"
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -10,8 +16,9 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from .config import get_settings
-from .routers import analyze, health
+from .routers import analyze, health, stream
 from .services.analysis_service import AnalysisService
+from .services.frame_pipeline import FramePipeline
 from .services.merge_service import MergeService
 from .services.model_manager import ModelManager
 
@@ -27,13 +34,17 @@ async def lifespan(app: FastAPI):
     app.state.settings = settings
     app.state.models = manager
     app.state.analysis = AnalysisService(settings, manager, MergeService())
+    app.state.frame_pipeline = FramePipeline(settings, app.state.analysis)
 
     try:
         manager.load()
     except Exception as exc:
         logger.error("模型加载失败，服务将以不可用状态启动: %s", exc)
 
-    yield
+    try:
+        yield
+    finally:
+        app.state.frame_pipeline.shutdown()
 
 
 app = FastAPI(title="PP-OCR API", version="1.0.0", lifespan=lifespan)
@@ -48,6 +59,7 @@ app.add_middleware(
 
 app.include_router(health.router)
 app.include_router(analyze.router)
+app.include_router(stream.router)
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 STATIC_DIR.mkdir(parents=True, exist_ok=True)
@@ -59,7 +71,24 @@ def index():
     return FileResponse(str(STATIC_DIR / "index.html"))
 
 
+@app.get("/stream", include_in_schema=False)
+def stream_page():
+    return FileResponse(str(STATIC_DIR / "stream.html"))
+
+
 @app.exception_handler(Exception)
 async def unhandled_exception_handler(request: Request, exc: Exception):
     logger.exception("未处理异常: %s", exc)
     return JSONResponse(status_code=500, content={"detail": f"服务内部错误: {exc}"})
+
+
+if __name__ == "__main__":
+    import uvicorn
+
+    settings = get_settings()
+    uvicorn.run(
+        "app.main:app",
+        host=settings.app_host,
+        port=settings.app_port,
+        log_level=settings.log_level,
+    )

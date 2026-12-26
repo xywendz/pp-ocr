@@ -8,6 +8,7 @@
 - 区域坐标嵌入：将图片区域信息关联到识别文字
 - 阅读顺序整理：按行聚类后从左到右排序，适配旋转矫正后的图片
 - Web 页面：上传图片、查看叠加框、文字表格、区域表格、排版文本和原始 JSON
+- 实时流式接口：手机端只传清晰关键帧，WebSocket 全内存收发、允许丢帧、只处理最新帧（演示页 `/stream`）
 
 运行时推理统一使用 ONNX Runtime，不依赖 PaddlePaddle。
 
@@ -109,9 +110,16 @@ models/
 uvicorn app.main:app --host 0.0.0.0 --port 8000
 ```
 
+也可以直接运行脚本（含 IDE 中调试 `app/main.py`），会读取 `APP_HOST` / `APP_PORT`：
+
+```bash
+python app/main.py
+```
+
 打开：
 
 - Web 页面：<http://127.0.0.1:8000/>
+- 实时关键帧演示页：<http://127.0.0.1:8000/stream>（需 HTTPS 或 localhost 才能调用相机；页面只展示取景与清晰度提示，由用户手动点击“上传当前帧”发送，不做自动连续推帧）
 - API 文档：<http://127.0.0.1:8000/docs>
 - 健康检查：<http://127.0.0.1:8000/health>
 
@@ -128,8 +136,11 @@ curl -X POST http://127.0.0.1:8000/v1/analyze \
   -F "include_text=true" \
   -F "text_in_region=annotate" \
   -F "region_association=hybrid" \
-  -F "return_markdown=true"
+  -F "return_markdown=true" \
+  -F "enable_orientation=false"
 ```
+
+`enable_orientation` 支持 `true` / `false`，不传则沿用 `ENABLE_ORIENTATION_CORRECTION`。手机等固定方向场景传 `false` 可跳过方向分类模型，降低单次请求耗时与 CPU 压力；返回结果的 `orientation.correction` 为 `disabled`，坐标仍对应原图。`/v1/layout` 和 `/v1/ocr` 也支持该参数。
 
 ### 只检测区域
 
@@ -142,6 +153,35 @@ curl -X POST http://127.0.0.1:8000/v1/layout -F "file=@test.png"
 ```bash
 curl -X POST http://127.0.0.1:8000/v1/ocr -F "file=@test.png"
 ```
+
+### 实时关键帧流（WebSocket）
+
+连接 `ws://127.0.0.1:8000/v1/stream/ocr`，连接成功后服务端发送 `hello`，随后客户端发送**二进制帧**：
+32 字节大端帧头 + JPEG 字节，不落盘、不做 base64 编码。
+
+| 偏移 | 长度 | 字段 | 说明 |
+|---|---|---|---|
+| 0 | 2B | magic | `PO` (`0x504F`) |
+| 2 | 1B | version | `1` |
+| 3 | 1B | flags | bit0 JPEG 必置 1；bit1-2 模式（0 OCR / 2 综合 / 4 版面）；bit3 强制开启方向矫正；bit4 强制关闭方向矫正（优先级 bit4 > bit3 > config > 全局） |
+| 4 | 8B | frame_id | uint64 客户端递增帧号 |
+| 12 | 8B | capture_ts_ms | uint64 采集时间戳（毫秒） |
+| 20 | 2B | quality_score | uint16 清晰度分 0–1000 |
+| 22 | 4B | jpeg_len | uint32 JPEG 长度 |
+| 26 | 6B | reserved | 保留 |
+
+服务端回推 JSON（text 消息）：`type=result`，包含 `frame_id`、`capture_ts_ms`、`latency_ms`（queue / decode / orientation / layout / ocr / total）、`data`（与对应 HTTP 接口一致）和 `stats`（含 `dropped_frames`）。
+
+每连接只有一个待处理槽位：新帧直接覆盖未开始的旧帧，推理中若已出现更新帧则抑制过期结果，保证低延迟而非全量处理。客户端应丢弃 `frame_id` 小于已展示帧的迟到结果。控制消息（text JSON）：
+
+```json
+{"type":"config","config":{"mode":"ocr","enable_orientation":false,"ocr_threshold":0.5}}
+{"type":"ping"}
+```
+
+`/stream` 演示页默认关闭方向矫正，并在每帧头置 bit4；需要矫正时勾选页面上的"启用方向矫正"即可。全局默认仍可通过 `.env` 的 `ENABLE_ORIENTATION_CORRECTION=false` 关闭。演示页只在点击“上传当前帧”时发送一帧（预览循环仅更新清晰度/稳定性提示，不自动上传）；页面右侧的"上传关键帧"列表会保留最近 24 张已发送的关键帧缩略图（含帧号、时间、大小、耗时与状态：识别中 / 已识别 / 已跳过(丢帧) / 失败），点击缩略图查看大图，点击"结果"切换该帧的识别内容。
+
+`mode` 支持 `ocr` / `analyze` / `layout`，另支持 `layout_threshold`、`return_markdown`。心跳按 `WS_PING_INTERVAL` 推送 `stats`。Python 端可直接复用 `app.services.frame_pipeline.pack_frame` 组帧。
 
 ## 主要配置
 
@@ -158,6 +198,11 @@ curl -X POST http://127.0.0.1:8000/v1/ocr -F "file=@test.png"
 | `OCR_LIMIT_SIDE_LEN` | `960` | OCR 检测长边；图片小、标点细或括号容易漏识别时建议调到 `1280` 或 `1600`，会更慢但更准 |
 | `ENABLE_ORIENTATION_CORRECTION` | `true` | 识别前是否自动矫正图片方向 |
 | `ORIENTATION_THRESHOLD` | `0.3` | 方向分类置信度阈值；低于阈值不矫正 |
+| `WS_MAX_FRAME_BYTES` | `3145728` | WebSocket 单帧 JPEG 大小上限（字节） |
+| `WS_MAX_CONNECTIONS` | `10` | 最大并发 WebSocket 连接数 |
+| `WS_WORKERS` | `1` | 推理线程数（建议不超过 2；多 Worker 需相应调小 `ORT_INTRA_OP_NUM_THREADS`） |
+| `WS_PING_INTERVAL` | `15` | WebSocket 统计心跳间隔（秒） |
+| `WS_STALE_RESULT_DROP` | `true` | 有更新帧等待时是否抑制过期结果 |
 
 无论是否执行旋转矫正，API 返回的 `bbox` 和 `polygon` 都会映射回用户上传的原图坐标系，Web 页面叠加框也会直接对应原图。
 

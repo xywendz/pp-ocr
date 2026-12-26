@@ -15,7 +15,10 @@
         <p>PP-DocLayout-M + PP-OCRv6 Medium · ONNX Runtime</p>
       </div>
     </div>
-    <div id="modelStatus" class="status status-loading">模型状态检查中…</div>
+    <div class="brand" style="gap:10px">
+      <div id="modelStatus" class="status status-loading">模型状态检查中…</div>
+      <a href="/stream" class="status" style="text-decoration:none">实时关键帧识别 →</a>
+    </div>
   </header>
 
   <main class="layout">
@@ -55,6 +58,7 @@
         </label>
         <label class="checkbox"><input id="includeText" type="checkbox" checked /> 执行文字识别</label>
         <label class="checkbox"><input id="returnMarkdown" type="checkbox" checked /> 生成排版文本</label>
+        <label class="checkbox"><input id="enableOrientation" type="checkbox" checked /> 启用方向矫正（关闭可减压）</label>
       </div>
 
       <button id="submitBtn" class="primary" type="button" disabled>开始识别</button>

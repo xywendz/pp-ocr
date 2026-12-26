@@ -40,6 +40,12 @@ class Settings(BaseSettings):
     enable_orientation_correction: bool = True
     orientation_threshold: float = 0.3
 
+    ws_max_frame_bytes: int = 3 * 1024 * 1024
+    ws_max_connections: int = 10
+    ws_workers: int = 1
+    ws_ping_interval: int = 15
+    ws_stale_result_drop: bool = True
+
     @property
     def project_root(self) -> Path:
         return PROJECT_ROOT

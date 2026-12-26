@@ -19,6 +19,13 @@ logger = logging.getLogger(__name__)
 
 
 class AnalysisService:
+    _EXIF_ROTATIONS = {
+        3: cv2.ROTATE_180,
+        6: cv2.ROTATE_90_CLOCKWISE,
+        8: cv2.ROTATE_90_COUNTERCLOCKWISE,
+    }
+    _EXIF_MIRRORS = {2, 4, 5, 7}
+
     def __init__(self, settings: Settings, manager: ModelManager, merger: MergeService):
         self.settings = settings
         self.manager = manager
@@ -30,21 +37,31 @@ class AnalysisService:
             raise ValueError(f"图片超过 {self.settings.max_upload_size_mb} MB 限制")
         try:
             with Image.open(io.BytesIO(payload)) as image:
-                image = ImageOps.exif_transpose(image)
-                rgb = np.asarray(image.convert("RGB"))
-            return cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
+                exif_orientation = image.getexif().get(274)
+                if exif_orientation in self._EXIF_MIRRORS:
+                    rgb = np.asarray(ImageOps.exif_transpose(image).convert("RGB"))
+                    return cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
+            decoded = cv2.imdecode(np.frombuffer(payload, dtype=np.uint8), cv2.IMREAD_COLOR)
+            if decoded is None:
+                raise ValueError("OpenCV 解码返回空图像")
+            rotation = self._EXIF_ROTATIONS.get(exif_orientation)
+            return cv2.rotate(decoded, rotation) if rotation is not None else decoded
+        except ValueError:
+            raise
         except Exception as exc:
             raise ValueError(f"无法解码图片: {exc}") from exc
 
-    def _prepare_image(
+    def _prepare_array(
         self,
-        payload: bytes,
-    ) -> Tuple[np.ndarray, np.ndarray, Dict[str, Any], Dict[str, float]]:
-        original = self.decode_image(payload)
+        original: np.ndarray,
+        enable_orientation: Optional[bool] = None,
+    ) -> Tuple[np.ndarray, Dict[str, Any], Dict[str, float]]:
         started = time.perf_counter()
-        corrected, orientation = self.manager.orientation.correct(original)
+        corrected, orientation = self.manager.orientation.correct(
+            original, enabled=enable_orientation
+        )
         elapsed = round((time.perf_counter() - started) * 1000, 2)
-        return original, corrected, orientation, {"orientation_ms": elapsed}
+        return corrected, orientation, {"orientation_ms": elapsed}
 
     @staticmethod
     def _applied_angle(orientation: Dict[str, Any]) -> int:
@@ -89,9 +106,35 @@ class AnalysisService:
         text_in_region: str = "annotate",
         region_association: str = "hybrid",
         return_markdown: bool = True,
+        enable_orientation: Optional[bool] = None,
+    ) -> Dict[str, Any]:
+        return self.analyze_array(
+            self.decode_image(payload),
+            region_types=region_types,
+            layout_threshold=layout_threshold,
+            ocr_threshold=ocr_threshold,
+            include_text=include_text,
+            text_in_region=text_in_region,
+            region_association=region_association,
+            return_markdown=return_markdown,
+            enable_orientation=enable_orientation,
+        )
+
+    def analyze_array(
+        self,
+        image: np.ndarray,
+        region_types: Optional[Sequence[str]] = None,
+        layout_threshold: Optional[float] = None,
+        ocr_threshold: Optional[float] = None,
+        include_text: bool = True,
+        text_in_region: str = "annotate",
+        region_association: str = "hybrid",
+        return_markdown: bool = True,
+        enable_orientation: Optional[bool] = None,
     ) -> Dict[str, Any]:
         self.manager.require()
-        original, corrected, orientation, timings = self._prepare_image(payload)
+        original = image
+        corrected, orientation, timings = self._prepare_array(image, enable_orientation)
         original_h, original_w = original.shape[:2]
         angle = self._applied_angle(orientation)
 
@@ -150,9 +193,25 @@ class AnalysisService:
         payload: bytes,
         region_types: Optional[Sequence[str]] = None,
         threshold: Optional[float] = None,
+        enable_orientation: Optional[bool] = None,
+    ) -> Dict[str, Any]:
+        return self.layout_array(
+            self.decode_image(payload),
+            region_types=region_types,
+            threshold=threshold,
+            enable_orientation=enable_orientation,
+        )
+
+    def layout_array(
+        self,
+        image: np.ndarray,
+        region_types: Optional[Sequence[str]] = None,
+        threshold: Optional[float] = None,
+        enable_orientation: Optional[bool] = None,
     ) -> Dict[str, Any]:
         self.manager.require()
-        original, corrected, orientation, timings = self._prepare_image(payload)
+        original = image
+        corrected, orientation, timings = self._prepare_array(image, enable_orientation)
         original_h, original_w = original.shape[:2]
         angle = self._applied_angle(orientation)
 
@@ -173,9 +232,27 @@ class AnalysisService:
             "timings_ms": timings,
         }
 
-    def ocr_only(self, payload: bytes, threshold: Optional[float] = None) -> Dict[str, Any]:
+    def ocr_only(
+        self,
+        payload: bytes,
+        threshold: Optional[float] = None,
+        enable_orientation: Optional[bool] = None,
+    ) -> Dict[str, Any]:
+        return self.ocr_array(
+            self.decode_image(payload),
+            threshold=threshold,
+            enable_orientation=enable_orientation,
+        )
+
+    def ocr_array(
+        self,
+        image: np.ndarray,
+        threshold: Optional[float] = None,
+        enable_orientation: Optional[bool] = None,
+    ) -> Dict[str, Any]:
         self.manager.require()
-        original, corrected, orientation, timings = self._prepare_image(payload)
+        original = image
+        corrected, orientation, timings = self._prepare_array(image, enable_orientation)
         original_h, original_w = original.shape[:2]
         angle = self._applied_angle(orientation)
         th = self.settings.default_ocr_threshold if threshold is None else threshold

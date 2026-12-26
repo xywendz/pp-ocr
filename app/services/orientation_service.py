@@ -100,8 +100,13 @@ class OrientationService:
             "scores": [float(value) for value in scores],
         }
 
-    def correct(self, image: np.ndarray) -> tuple[np.ndarray, Dict[str, Any]]:
-        if not self.settings.enable_orientation_correction:
+    def correct(
+        self,
+        image: np.ndarray,
+        enabled: Optional[bool] = None,
+    ) -> tuple[np.ndarray, Dict[str, Any]]:
+        do_correct = self.settings.enable_orientation_correction if enabled is None else enabled
+        if not do_correct:
             return image.copy(), {
                 "detected_angle": 0,
                 "score": 1.0,

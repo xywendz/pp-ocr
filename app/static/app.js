@@ -123,6 +123,7 @@ async function runAnalysis() {
   form.append('text_in_region', $('textInRegion').value);
   form.append('region_association', $('association').value);
   form.append('return_markdown', String($('returnMarkdown').checked));
+  form.append('enable_orientation', String($('enableOrientation').checked));
 
   try {
     const response = await fetch('/v1/analyze', { method: 'POST', body: form });
@@ -132,8 +133,10 @@ async function runAnalysis() {
     renderResult(data);
     drawOverlay(data);
     const orientation = data.orientation || {};
-    const orientationText = orientation.corrected
-      ? `方向 ${orientation.detected_angle}° 已矫正`
+    const orientationText = orientation.correction === 'disabled'
+      ? '方向矫正已关闭'
+      : orientation.corrected
+        ? `方向 ${orientation.detected_angle}° 已矫正`
       : orientation.low_confidence
         ? `方向 ${orientation.detected_angle || 0}° 置信度低，未矫正`
         : `方向 ${orientation.detected_angle || 0}°`;

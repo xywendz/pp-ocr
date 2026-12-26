@@ -46,6 +46,7 @@ async def analyze(
     text_in_region: str = Form("annotate"),
     region_association: str = Form("hybrid"),
     return_markdown: bool = Form(True),
+    enable_orientation: Optional[bool] = Form(None),
 ):
     try:
         payload = await _read_upload(file)
@@ -58,6 +59,7 @@ async def analyze(
             text_in_region=text_in_region,
             region_association=region_association,
             return_markdown=return_markdown,
+            enable_orientation=enable_orientation,
         )
         return result
     except Exception as exc:
@@ -70,6 +72,7 @@ async def layout(
     file: UploadFile = File(...),
     region_types: Optional[str] = Form(None),
     threshold: Optional[float] = Form(None),
+    enable_orientation: Optional[bool] = Form(None),
 ):
     try:
         payload = await _read_upload(file)
@@ -77,6 +80,7 @@ async def layout(
             payload,
             region_types=_split_types(region_types),
             threshold=threshold,
+            enable_orientation=enable_orientation,
         )
     except Exception as exc:
         raise _handle_error(exc) from exc
@@ -87,9 +91,12 @@ async def ocr(
     request: Request,
     file: UploadFile = File(...),
     threshold: Optional[float] = Form(None),
+    enable_orientation: Optional[bool] = Form(None),
 ):
     try:
         payload = await _read_upload(file)
-        return _service(request).ocr_only(payload, threshold=threshold)
+        return _service(request).ocr_only(
+            payload, threshold=threshold, enable_orientation=enable_orientation
+        )
     except Exception as exc:
         raise _handle_error(exc) from exc
