@@ -225,7 +225,9 @@ docker compose down -v       # 同时删除 models 卷（镜像更新模型后�
 
 默认访问 <http://127.0.0.1:8000/>；健康检查通过 `/ready` 判断模型是否加载完成。
 
-配置项通过项目根目录的 `.env` 覆盖（复制 `.env.example` 为 `.env` 后修改），`APP_PORT` 控制宿主机映射端口，容器内服务端口固定为 8000。若想复用宿主机已准备好的 `./models`，在 `docker-compose.yml` 中把 `models:/app/models` 改为 `./models:/app/models`（需先按上文准备模型，否则空目录会覆盖镜像内模型）。
+容器内运行配置统一放在 `docker.env`（随仓库提交，直接修改即可，由 `docker-compose.yml` 的 `env_file` 加载）；其中 `APP_HOST` / `APP_PORT` / `MODELS_DIR` 使用容器内路径，请勿改为宿主机路径。若需调整宿主机映射端口或构建时的 pip 镜像源，在项目根目录 `.env`（复制 `.env.example` 后修改，见「主要配置」）中设置 `APP_PORT` / `PIP_INDEX_URL`，容器内服务端口仍固定为 8000。
+
+若想复用宿主机已准备好的 `./models`，在 `docker-compose.yml` 中把 `models:/app/models` 改为 `./models:/app/models`（需先按上文准备模型，否则空目录会覆盖镜像内模型）。
 
 也可以直接使用 Docker CLI：
 

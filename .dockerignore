@@ -9,7 +9,6 @@ venv
 env
 .env
 .env.*
-!.env.example
 
 # Model artifacts are downloaded during build and mounted as a volume
 models

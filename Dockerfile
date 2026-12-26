@@ -19,7 +19,6 @@ RUN pip install -i ${PIP_INDEX_URL} -r requirements.txt \
     && python scripts/download_models.py --models-dir /app/models
 
 COPY app/ ./app/
-COPY .env.example ./.env.example
 
 VOLUME /app/models
 
