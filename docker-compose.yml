@@ -1,0 +1,60 @@
+services:
+  pp-ocr-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.tuna.tsinghua.edu.cn/simple}
+    image: pp-ocr-api:latest
+    restart: unless-stopped
+    init: true
+    ports:
+      - "${APP_PORT:-8000}:8000"
+    environment:
+      APP_NAME: ${APP_NAME:-PP-OCR API}
+      APP_HOST: 0.0.0.0
+      APP_PORT: 8000
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      MODELS_DIR: /app/models
+      STRICT_MODEL_LOAD: ${STRICT_MODEL_LOAD:-true}
+      ONNX_PROVIDERS: ${ONNX_PROVIDERS:-CPUExecutionProvider}
+      ORT_INTRA_OP_NUM_THREADS: ${ORT_INTRA_OP_NUM_THREADS:--1}
+      ORT_INTER_OP_NUM_THREADS: ${ORT_INTER_OP_NUM_THREADS:--1}
+      MAX_UPLOAD_SIZE_MB: ${MAX_UPLOAD_SIZE_MB:-20}
+      DEFAULT_REGION_TYPES: ${DEFAULT_REGION_TYPES:-image,chart,header_image,footer_image}
+      DEFAULT_LAYOUT_THRESHOLD: ${DEFAULT_LAYOUT_THRESHOLD:-0.5}
+      DEFAULT_OCR_THRESHOLD: ${DEFAULT_OCR_THRESHOLD:-0.5}
+      DEFAULT_REGION_ASSOCIATION: ${DEFAULT_REGION_ASSOCIATION:-hybrid}
+      LAYOUT_BBOX_SCALE_MODE: ${LAYOUT_BBOX_SCALE_MODE:-auto}
+      OCR_LIMIT_SIDE_LEN: ${OCR_LIMIT_SIDE_LEN:-960}
+      ENABLE_ORIENTATION_CORRECTION: ${ENABLE_ORIENTATION_CORRECTION:-true}
+      ORIENTATION_THRESHOLD: ${ORIENTATION_THRESHOLD:-0.3}
+      WS_MAX_FRAME_BYTES: ${WS_MAX_FRAME_BYTES:-3145728}
+      WS_MAX_CONNECTIONS: ${WS_MAX_CONNECTIONS:-10}
+      WS_WORKERS: ${WS_WORKERS:-1}
+      WS_PING_INTERVAL: ${WS_PING_INTERVAL:-15}
+      WS_STALE_RESULT_DROP: ${WS_STALE_RESULT_DROP:-true}
+    volumes:
+      # 命名卷：首次启动自动从镜像内 /app/models 初始化（构建时已下载模型），容器重建不丢失
+      - models:/app/models
+      # 如需改用宿主机已准备好的 ./models，请注释上一行并启用下一行
+      # 注意：空的宿主机目录会覆盖镜像内模型，需先按 README 准备模型
+      # - ./models:/app/models
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+    # 使用 GPU 时（宿主机需安装 nvidia-container-toolkit，且镜像内需为 CUDA 版 onnxruntime）：
+    # 同时设置 ONNX_PROVIDERS=CUDAExecutionProvider,CPUExecutionProvider 并取消以下注释
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - driver: nvidia
+    #           count: all
+    #           capabilities: [gpu]
+
+volumes:
+  models:

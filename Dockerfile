@@ -3,7 +3,7 @@ FROM python:3.10-slim
 ARG PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple
 ENV PIP_INDEX_URL=${PIP_INDEX_URL} \
     PIP_NO_CACHE_DIR=1 \
-    MODELS_DIR=/models \
+    MODELS_DIR=/app/models \
     APP_HOST=0.0.0.0 \
     APP_PORT=8000
 

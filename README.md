@@ -208,6 +208,27 @@ curl -X POST http://127.0.0.1:8000/v1/ocr -F "file=@test.png"
 
 ## Docker
 
+推荐用 Compose 启动（构建时会自动下载模型到镜像 `/app/models`，首次启动由命名卷 `models` 继承，无需在宿主机单独准备模型）：
+
+```bash
+docker compose up -d --build
+docker compose logs -f
+docker compose ps
+```
+
+停止并清理：
+
+```bash
+docker compose down          # 停止并删除容器，保留 models 卷
+docker compose down -v       # 同时删除 models 卷（镜像更新模型后可重建）
+```
+
+默认访问 <http://127.0.0.1:8000/>；健康检查通过 `/ready` 判断模型是否加载完成。
+
+配置项通过项目根目录的 `.env` 覆盖（复制 `.env.example` 为 `.env` 后修改），`APP_PORT` 控制宿主机映射端口，容器内服务端口固定为 8000。若想复用宿主机已准备好的 `./models`，在 `docker-compose.yml` 中把 `models:/app/models` 改为 `./models:/app/models`（需先按上文准备模型，否则空目录会覆盖镜像内模型）。
+
+也可以直接使用 Docker CLI：
+
 ```bash
 docker build -t pp-ocr-api .
 docker run --rm -p 8000:8000 pp-ocr-api
