@@ -4,7 +4,7 @@ from typing import Optional
 
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 
-from ..schemas import AnalyzeResponse, LayoutResponse, OCRResponse
+from ..schemas import AnalyzeResponse, LayoutResponse, OCRResponse, StatsResponse
 from ..services.analysis_service import AnalysisService
 
 router = APIRouter(prefix="/v1", tags=["analyze"])
@@ -84,6 +84,11 @@ async def layout(
         )
     except Exception as exc:
         raise _handle_error(exc) from exc
+
+
+@router.get("/stats", response_model=StatsResponse)
+def stats(request: Request):
+    return {"ocr": _service(request).ocr_stats.snapshot()}
 
 
 @router.post("/ocr", response_model=OCRResponse)

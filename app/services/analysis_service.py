@@ -14,6 +14,7 @@ from ..config import Settings
 from ..core.geometry import transform_bbox_back, transform_polygon_back
 from .merge_service import MergeService
 from .model_manager import ModelManager
+from .ocr_stats import OcrTimingStats
 
 logger = logging.getLogger(__name__)
 
@@ -30,6 +31,49 @@ class AnalysisService:
         self.settings = settings
         self.manager = manager
         self.merger = merger
+        self.ocr_stats = OcrTimingStats()
+
+    def _run_ocr(self, image: np.ndarray, threshold: float) -> Tuple[List[Dict[str, Any]], float]:
+        started = time.perf_counter()
+        try:
+            detections = self.manager.ocr.recognize(image, threshold)
+        except Exception:
+            elapsed_ms = round((time.perf_counter() - started) * 1000, 2)
+            logger.exception("OCR 识别失败 ocr_ms=%.2f", elapsed_ms)
+            raise
+        elapsed_ms = round((time.perf_counter() - started) * 1000, 2)
+        self.ocr_stats.record(elapsed_ms)
+        return detections, elapsed_ms
+
+    @staticmethod
+    def _log_request(
+        request_id: str,
+        mode: str,
+        image: np.ndarray,
+        timings: Dict[str, float],
+        started: float,
+        texts_count: int = 0,
+        regions_count: int = 0,
+    ) -> None:
+        total_ms = round((time.perf_counter() - started) * 1000, 2)
+        timings["total_ms"] = total_ms
+        height, width = image.shape[:2]
+        label = "OCR请求完成" if "ocr_ms" in timings else "版面请求完成"
+        logger.info(
+            "%s request_id=%s mode=%s image=%dx%d texts=%d regions=%d "
+            "orientation_ms=%.2f layout_ms=%.2f ocr_ms=%.2f total_ms=%.2f",
+            label,
+            request_id,
+            mode,
+            width,
+            height,
+            texts_count,
+            regions_count,
+            timings.get("orientation_ms", 0.0),
+            timings.get("layout_ms", 0.0),
+            timings.get("ocr_ms", 0.0),
+            total_ms,
+        )
 
     def decode_image(self, payload: bytes) -> np.ndarray:
         max_bytes = self.settings.max_upload_size_mb * 1024 * 1024
@@ -132,6 +176,8 @@ class AnalysisService:
         return_markdown: bool = True,
         enable_orientation: Optional[bool] = None,
     ) -> Dict[str, Any]:
+        started_total = time.perf_counter()
+        request_id = self.merger.new_request_id()
         self.manager.require()
         original = image
         corrected, orientation, timings = self._prepare_array(image, enable_orientation)
@@ -156,9 +202,8 @@ class AnalysisService:
 
         texts: List[Dict[str, Any]] = []
         if include_text:
-            started = time.perf_counter()
-            ocr_detections = self.manager.ocr.recognize(corrected, ocr_th)
-            timings["ocr_ms"] = round((time.perf_counter() - started) * 1000, 2)
+            ocr_detections, ocr_ms = self._run_ocr(corrected, ocr_th)
+            timings["ocr_ms"] = ocr_ms
             texts = self._restore_texts(
                 self.merger.build_texts(
                     ocr_detections,
@@ -177,8 +222,8 @@ class AnalysisService:
         if return_markdown:
             markdown = self.merger.build_markdown(regions, texts, include_texts=include_text)
 
-        return {
-            "request_id": self.merger.new_request_id(),
+        result = {
+            "request_id": request_id,
             "image": {"width": original_w, "height": original_h},
             "orientation": orientation,
             "regions": regions,
@@ -187,6 +232,16 @@ class AnalysisService:
             "timings_ms": timings,
             "warnings": warnings,
         }
+        self._log_request(
+            request_id,
+            "analyze",
+            original,
+            timings,
+            started_total,
+            texts_count=len(texts),
+            regions_count=len(regions),
+        )
+        return result
 
     def layout_only(
         self,
@@ -209,6 +264,8 @@ class AnalysisService:
         threshold: Optional[float] = None,
         enable_orientation: Optional[bool] = None,
     ) -> Dict[str, Any]:
+        started_total = time.perf_counter()
+        request_id = self.merger.new_request_id()
         self.manager.require()
         original = image
         corrected, orientation, timings = self._prepare_array(image, enable_orientation)
@@ -224,13 +281,22 @@ class AnalysisService:
         regions = self._restore_regions(
             self.merger.build_regions(detections), angle, original_w, original_h
         )
-        return {
-            "request_id": self.merger.new_request_id(),
+        result = {
+            "request_id": request_id,
             "image": {"width": original_w, "height": original_h},
             "orientation": orientation,
             "regions": regions,
             "timings_ms": timings,
         }
+        self._log_request(
+            request_id,
+            "layout",
+            original,
+            timings,
+            started_total,
+            regions_count=len(regions),
+        )
+        return result
 
     def ocr_only(
         self,
@@ -250,6 +316,8 @@ class AnalysisService:
         threshold: Optional[float] = None,
         enable_orientation: Optional[bool] = None,
     ) -> Dict[str, Any]:
+        started_total = time.perf_counter()
+        request_id = self.merger.new_request_id()
         self.manager.require()
         original = image
         corrected, orientation, timings = self._prepare_array(image, enable_orientation)
@@ -257,19 +325,27 @@ class AnalysisService:
         angle = self._applied_angle(orientation)
         th = self.settings.default_ocr_threshold if threshold is None else threshold
 
-        started = time.perf_counter()
-        detections = self.manager.ocr.recognize(corrected, th)
-        timings["ocr_ms"] = round((time.perf_counter() - started) * 1000, 2)
+        detections, ocr_ms = self._run_ocr(corrected, th)
+        timings["ocr_ms"] = ocr_ms
         texts = self._restore_texts(
             self.merger.build_texts(detections, [], text_in_region="include"),
             angle,
             original_w,
             original_h,
         )
-        return {
-            "request_id": self.merger.new_request_id(),
+        result = {
+            "request_id": request_id,
             "image": {"width": original_w, "height": original_h},
             "orientation": orientation,
             "texts": texts,
             "timings_ms": timings,
         }
+        self._log_request(
+            request_id,
+            "ocr",
+            original,
+            timings,
+            started_total,
+            texts_count=len(texts),
+        )
+        return result

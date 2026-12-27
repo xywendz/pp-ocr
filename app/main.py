@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import sys
+import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -49,6 +50,32 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="PP-OCR API", version="1.0.0", lifespan=lifespan)
+
+
+@app.middleware("http")
+async def request_log_middleware(request: Request, call_next):
+    started = time.perf_counter()
+    try:
+        response = await call_next(request)
+    except Exception:
+        elapsed_ms = round((time.perf_counter() - started) * 1000, 2)
+        logger.exception(
+            "HTTP请求异常 method=%s path=%s elapsed_ms=%.2f",
+            request.method,
+            request.url.path,
+            elapsed_ms,
+        )
+        raise
+    elapsed_ms = round((time.perf_counter() - started) * 1000, 2)
+    logger.info(
+        "HTTP请求 method=%s path=%s status=%d elapsed_ms=%.2f",
+        request.method,
+        request.url.path,
+        response.status_code,
+        elapsed_ms,
+    )
+    return response
+
 
 @app.middleware("http")
 async def auth_middleware(request: Request, call_next):

@@ -228,13 +228,17 @@ class FramePipeline:
             with session.lock:
                 running += int(session.running)
                 queue_depth += int(session.pending is not None)
-        return {
+        ocr_stats = getattr(self.analysis, "ocr_stats", None)
+        payload = {
             "active_connections": len(sessions),
             "running_workers": running,
             "queue_depth": queue_depth,
             "dropped_frames": dropped,
             "processed_frames": processed,
         }
+        if ocr_stats is not None:
+            payload["ocr"] = ocr_stats.snapshot()
+        return payload
 
     def _send_threadsafe(self, session: _Session, message: Dict[str, Any]) -> None:
         async def _send() -> None:
@@ -336,6 +340,23 @@ class FramePipeline:
             "total": round((time.perf_counter() - packet.recv_perf) * 1000, 2),
         }
         data["timings_ms"] = timings
+        height, width = image.shape[:2]
+        logger.info(
+            "WS帧请求完成 conn_id=%s frame_id=%s mode=%s image=%dx%d texts=%d "
+            "queue_ms=%.2f decode_ms=%.2f orientation_ms=%.2f layout_ms=%.2f ocr_ms=%.2f total_ms=%.2f",
+            session.conn_id,
+            packet.frame_id,
+            mode,
+            width,
+            height,
+            len(data.get("texts") or []),
+            timings.get("queue", 0.0),
+            timings.get("decode", 0.0),
+            timings.get("orientation_ms", 0.0),
+            timings.get("layout_ms", 0.0),
+            timings.get("ocr_ms", 0.0),
+            timings.get("total", 0.0),
+        )
         return {
             "type": "result",
             "frame_id": packet.frame_id,

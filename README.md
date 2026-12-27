@@ -155,6 +155,37 @@ curl -X POST http://127.0.0.1:8000/v1/layout -F "file=@test.png"
 curl -X POST http://127.0.0.1:8000/v1/ocr -F "file=@test.png"
 ```
 
+### OCR 耗时统计
+
+每次 OCR 识别（`/v1/ocr`、`/v1/analyze` 的文字识别以及 WebSocket 关键帧）都会：
+
+- 在返回的 `timings_ms` 中给出 `orientation_ms` / `layout_ms` / `ocr_ms` / `total_ms`（流式为 `latency_ms` 的 `queue` / `decode` / `orientation` / `layout` / `ocr` / `total`）；
+- 输出 INFO 请求日志，包含 `request_id`、模式、图片尺寸、文本数量与各阶段耗时（WebSocket 帧为 `conn_id`、`frame_id`）；
+- 累计线程安全的 OCR 耗时统计（次数、总耗时、平均、最小、最大、最近一次）。
+
+查询累计统计：
+
+```bash
+curl http://127.0.0.1:8000/v1/stats
+```
+
+返回示例：
+
+```json
+{
+  "ocr": {
+    "count": 12,
+    "total_ms": 1834.5,
+    "avg_ms": 152.88,
+    "min_ms": 98.2,
+    "max_ms": 210.4,
+    "last_ms": 145.6
+  }
+}
+```
+
+WebSocket 的 `stats` / 心跳消息中也会附带同样的 `ocr` 统计。日志级别由 `LOG_LEVEL` 控制，设为 `info` 即可看到每次请求日志。
+
 ### 实时关键帧流（WebSocket）
 
 连接 `ws://127.0.0.1:8000/v1/stream/ocr`，连接成功后服务端发送 `hello`，随后客户端发送**二进制帧**：

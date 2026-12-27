@@ -124,3 +124,32 @@ def test_ocr_output_is_formatted(monkeypatch):
         analyze = client.post("/v1/analyze", files=files, data={"enable_orientation": "false"})
         assert analyze.status_code == 200
         assert analyze.json()["layout_markdown"] == "中文测试Hello World\n完成。\n下一行"
+
+
+def test_ocr_timing_stats_and_request_log(monkeypatch, caplog):
+    import logging
+
+    import cv2
+    import numpy as np
+    from app.services.ocr_service import OCRService
+
+    monkeypatch.setattr(OCRService, "recognize", lambda self, image, *a, **k: [])
+
+    image = np.full((64, 64, 3), 255, dtype=np.uint8)
+    _, encoded = cv2.imencode(".jpg", image)
+    files = {"file": ("frame.jpg", encoded.tobytes(), "image/jpeg")}
+
+    with TestClient(app) as client:
+        before = client.get("/v1/stats").json()["ocr"]["count"]
+        with caplog.at_level(logging.INFO, logger="app.services.analysis_service"):
+            response = client.post("/v1/ocr", files=files, data={"enable_orientation": "false"})
+        assert response.status_code == 200
+        timings = response.json()["timings_ms"]
+        assert "ocr_ms" in timings
+        assert "total_ms" in timings
+
+        stats = client.get("/v1/stats").json()["ocr"]
+        assert stats["count"] == before + 1
+        assert stats["last_ms"] >= 0
+        assert stats["min_ms"] <= stats["avg_ms"] <= stats["max_ms"]
+        assert any("OCR请求完成" in record.getMessage() for record in caplog.records)

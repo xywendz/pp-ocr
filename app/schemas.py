@@ -84,6 +84,19 @@ class OCRResponse(BaseModel):
     timings_ms: Dict[str, float] = Field(default_factory=dict)
 
 
+class OcrTimingStatsInfo(BaseModel):
+    count: int = 0
+    total_ms: float = 0.0
+    avg_ms: float = 0.0
+    min_ms: float = 0.0
+    max_ms: float = 0.0
+    last_ms: float = 0.0
+
+
+class StatsResponse(BaseModel):
+    ocr: OcrTimingStatsInfo
+
+
 class HealthResponse(BaseModel):
     status: str
     ready: bool
