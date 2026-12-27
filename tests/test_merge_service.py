@@ -42,7 +42,7 @@ def test_markdown_contains_region_placeholder_and_bbox():
     texts = service.build_texts(sample_text(), regions)
     markdown = service.build_markdown(regions, texts)
     assert "[IMAGE r1] bbox=[100, 100, 300, 300]" in markdown
-    assert "图 1 系统架构" in markdown
+    assert "图1系统架构" in markdown
 
 
 def test_reading_order_groups_same_line_by_x():
@@ -91,14 +91,23 @@ def test_markdown_region_groups_same_visual_line():
         },
     ]
     markdown = service.build_markdown(regions, texts)
-    assert "  图1\n  第二行" in markdown
+    assert "图1\n第二行" in markdown
 
 
-def test_markdown_keeps_internal_newline_and_ascii_spacing():
+def test_markdown_removes_internal_newline_and_keeps_ascii_spacing():
     service = MergeService()
     texts = [
         {"text": "第一行\n第二行", "bbox": [100, 34, 300, 120], "line": 0},
         {"text": "Hello", "bbox": [100, 200, 200, 260], "line": 1},
         {"text": "World", "bbox": [220, 200, 320, 260], "line": 1},
     ]
-    assert service.build_markdown([], texts) == "第一行\n第二行\nHello World"
+    assert service.build_markdown([], texts) == "第一行第二行\nHello World"
+
+
+def test_markdown_keeps_newline_after_punctuation():
+    service = MergeService()
+    texts = [
+        {"text": "大家好。\n欢迎使用", "bbox": [100, 34, 300, 120], "line": 0},
+        {"text": "说明", "bbox": [320, 34, 400, 120], "line": 0},
+    ]
+    assert service.build_markdown([], texts) == "大家好。\n欢迎使用说明"

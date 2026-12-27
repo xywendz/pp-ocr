@@ -77,3 +77,50 @@ def test_enable_orientation_parameter(monkeypatch):
         assert disabled_layout.status_code == 200
         assert disabled_layout.json()["orientation"]["correction"] == "disabled"
         assert calls["detect"] == 1
+
+
+def test_ocr_output_is_formatted(monkeypatch):
+    import cv2
+    import numpy as np
+    from app.services.layout_service import LayoutService
+    from app.services.ocr_service import OCRService
+
+    detections = [
+        {
+            "text": "  中 文 \n 测 试 ",
+            "score": 0.99,
+            "bbox": [10, 10, 90, 40],
+            "polygon": [[10, 10], [90, 10], [90, 40], [10, 40]],
+        },
+        {
+            "text": "Hello   World",
+            "score": 0.99,
+            "bbox": [100, 10, 200, 40],
+            "polygon": [[100, 10], [200, 10], [200, 40], [100, 40]],
+        },
+        {
+            "text": "完成。\n下一行",
+            "score": 0.99,
+            "bbox": [10, 60, 90, 100],
+            "polygon": [[10, 60], [90, 60], [90, 100], [10, 100]],
+        },
+    ]
+    monkeypatch.setattr(LayoutService, "detect", lambda self, image, *a, **k: [])
+    monkeypatch.setattr(OCRService, "recognize", lambda self, image, *a, **k: detections)
+
+    image = np.full((120, 320, 3), 255, dtype=np.uint8)
+    _, encoded = cv2.imencode(".jpg", image)
+    files = {"file": ("frame.jpg", encoded.tobytes(), "image/jpeg")}
+
+    with TestClient(app) as client:
+        ocr = client.post("/v1/ocr", files=files, data={"enable_orientation": "false"})
+        assert ocr.status_code == 200
+        assert [item["text"] for item in ocr.json()["texts"]] == [
+            "中文测试",
+            "Hello World",
+            "完成。\n下一行",
+        ]
+
+        analyze = client.post("/v1/analyze", files=files, data={"enable_orientation": "false"})
+        assert analyze.status_code == 200
+        assert analyze.json()["layout_markdown"] == "中文测试Hello World\n完成。\n下一行"

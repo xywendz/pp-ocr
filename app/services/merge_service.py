@@ -11,6 +11,7 @@ from ..core.geometry import (
     point_in_bbox,
     polygon_iou,
 )
+from ..core.text_format import clean_ocr_text, format_layout_text
 
 
 REGION_LABELS = {
@@ -101,16 +102,26 @@ def _needs_space(left: str, right: str) -> bool:
 
 
 def _join_line_text(texts: Sequence[Dict[str, Any]]) -> List[str]:
-    """把同一视觉行的文本拼成一行，并保留文本内部已有的换行符。"""
+    """拼接同一视觉行的文本，保留原文标点后的换行。"""
+    lines: List[str] = []
     joined = ""
     for text in texts:
-        part = str(text["text"]).strip()
+        part = clean_ocr_text(str(text["text"]))
         if not part:
             continue
-        if joined and _needs_space(joined[-1], part[0]):
-            joined += " "
-        joined += part
-    return [line.strip() for line in joined.split("\n") if line.strip()]
+        segments = part.split("\n")
+        for index, segment in enumerate(segments):
+            if not segment:
+                continue
+            if joined and _needs_space(joined[-1], segment[0]):
+                joined += " "
+            joined += segment
+            if index < len(segments) - 1:
+                lines.append(joined)
+                joined = ""
+    if joined:
+        lines.append(joined)
+    return lines
 
 
 class MergeService:
@@ -134,6 +145,9 @@ class MergeService:
     ) -> List[Dict[str, Any]]:
         texts: List[Dict[str, Any]] = []
         for i, item in enumerate(detections):
+            cleaned = clean_ocr_text(str(item["text"]))
+            if not cleaned:
+                continue
             polygon = [[float(x), float(y)] for x, y in item["polygon"]]
             bbox = [float(v) for v in item["bbox"]]
             region_ref = self._match_region(bbox, polygon, regions, association_mode)
@@ -143,7 +157,7 @@ class MergeService:
 
             text_item: Dict[str, Any] = {
                 "id": f"t{i + 1}",
-                "text": item["text"],
+                "text": cleaned,
                 "score": float(item["score"]),
                 "bbox": bbox,
                 "polygon": polygon,
@@ -218,7 +232,7 @@ class MergeService:
 
             if include_texts:
                 for group in self._group_by_line(texts_by_region.get(region["id"], [])):
-                    lines.extend(f"  {line}" for line in _join_line_text(group))
+                    lines.extend(_join_line_text(group))
 
             blocks.append(
                 {
@@ -253,7 +267,7 @@ class MergeService:
                 parts.append(separator)
             parts.append(block["content"])
             previous_kind = block["kind"]
-        return "".join(parts)
+        return format_layout_text("".join(parts))
 
     @staticmethod
     def _group_by_line(texts: Sequence[Dict[str, Any]]) -> List[List[Dict[str, Any]]]:
