@@ -153,3 +153,56 @@ def test_ocr_timing_stats_and_request_log(monkeypatch, caplog):
         assert stats["last_ms"] >= 0
         assert stats["min_ms"] <= stats["avg_ms"] <= stats["max_ms"]
         assert any("OCR请求完成" in record.getMessage() for record in caplog.records)
+
+
+def test_ocr_returns_image_regions_by_default(monkeypatch):
+    import cv2
+    import numpy as np
+    from app.services.layout_service import LayoutService
+    from app.services.ocr_service import OCRService
+
+    calls = {"detect": 0, "allowed": None}
+
+    def fake_detect(self, image, threshold=0.5, allowed_types=None):
+        calls["detect"] += 1
+        calls["allowed"] = allowed_types
+        return [{"type": "image", "score": 0.9, "bbox": [10, 20, 110, 120]}]
+
+    monkeypatch.setattr(LayoutService, "detect", fake_detect)
+    monkeypatch.setattr(OCRService, "recognize", lambda self, image, *a, **k: [])
+
+    image = np.full((200, 200, 3), 255, dtype=np.uint8)
+    _, encoded = cv2.imencode(".jpg", image)
+    files = {"file": ("frame.jpg", encoded.tobytes(), "image/jpeg")}
+
+    with TestClient(app) as client:
+        calls["detect"] = 0
+        response = client.post("/v1/ocr", files=files, data={"enable_orientation": "false"})
+        assert response.status_code == 200
+        body = response.json()
+        assert body["regions"] == [
+            {"id": "r1", "type": "image", "bbox": [10.0, 20.0, 110.0, 120.0], "score": 0.9}
+        ]
+        assert "layout_ms" in body["timings_ms"]
+        assert calls["detect"] == 1
+        assert calls["allowed"] == ["image", "chart", "header_image", "footer_image"]
+
+        calls["detect"] = 0
+        skipped = client.post(
+            "/v1/ocr",
+            files=files,
+            data={"enable_orientation": "false", "include_regions": "false"},
+        )
+        assert skipped.status_code == 200
+        assert skipped.json()["regions"] == []
+        assert "layout_ms" not in skipped.json()["timings_ms"]
+        assert calls["detect"] == 0
+
+        calls["detect"] = 0
+        custom = client.post(
+            "/v1/ocr",
+            files=files,
+            data={"enable_orientation": "false", "region_types": "chart,table"},
+        )
+        assert custom.status_code == 200
+        assert calls["allowed"] == ["chart", "table"]

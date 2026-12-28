@@ -80,6 +80,7 @@ class OCRResponse(BaseModel):
     request_id: str
     image: ImageInfo
     orientation: OrientationInfo
+    regions: List[RegionItem] = Field(default_factory=list)
     texts: List[TextItem] = Field(default_factory=list)
     timings_ms: Dict[str, float] = Field(default_factory=dict)
 

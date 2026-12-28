@@ -41,6 +41,7 @@ CONFIG_KEYS = {
     "ocr_threshold": ("float",),
     "layout_threshold": ("float",),
     "return_markdown": ("bool",),
+    "include_regions": ("bool",),
 }
 
 
@@ -318,10 +319,16 @@ class FramePipeline:
                 enable_orientation=enable_orientation,
             )
         elif mode == "ocr":
+            ocr_kwargs: Dict[str, Any] = {}
+            if "include_regions" in config:
+                ocr_kwargs["include_regions"] = config["include_regions"]
+            if "layout_threshold" in config:
+                ocr_kwargs["layout_threshold"] = config["layout_threshold"]
             data = self.analysis.ocr_array(
                 image,
                 threshold=config.get("ocr_threshold"),
                 enable_orientation=enable_orientation,
+                **ocr_kwargs,
             )
         else:
             data = self.analysis.analyze_array(

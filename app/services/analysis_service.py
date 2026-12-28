@@ -303,11 +303,17 @@ class AnalysisService:
         payload: bytes,
         threshold: Optional[float] = None,
         enable_orientation: Optional[bool] = None,
+        include_regions: bool = True,
+        region_types: Optional[Sequence[str]] = None,
+        layout_threshold: Optional[float] = None,
     ) -> Dict[str, Any]:
         return self.ocr_array(
             self.decode_image(payload),
             threshold=threshold,
             enable_orientation=enable_orientation,
+            include_regions=include_regions,
+            region_types=region_types,
+            layout_threshold=layout_threshold,
         )
 
     def ocr_array(
@@ -315,6 +321,9 @@ class AnalysisService:
         image: np.ndarray,
         threshold: Optional[float] = None,
         enable_orientation: Optional[bool] = None,
+        include_regions: bool = True,
+        region_types: Optional[Sequence[str]] = None,
+        layout_threshold: Optional[float] = None,
     ) -> Dict[str, Any]:
         started_total = time.perf_counter()
         request_id = self.merger.new_request_id()
@@ -324,6 +333,23 @@ class AnalysisService:
         original_h, original_w = original.shape[:2]
         angle = self._applied_angle(orientation)
         th = self.settings.default_ocr_threshold if threshold is None else threshold
+
+        regions: List[Dict[str, Any]] = []
+        if include_regions:
+            allowed = (
+                list(region_types) if region_types is not None else self.settings.region_type_list
+            )
+            layout_th = (
+                self.settings.default_layout_threshold
+                if layout_threshold is None
+                else layout_threshold
+            )
+            started = time.perf_counter()
+            layout_detections = self.manager.layout.detect(corrected, layout_th, allowed)
+            timings["layout_ms"] = round((time.perf_counter() - started) * 1000, 2)
+            regions = self._restore_regions(
+                self.merger.build_regions(layout_detections), angle, original_w, original_h
+            )
 
         detections, ocr_ms = self._run_ocr(corrected, th)
         timings["ocr_ms"] = ocr_ms
@@ -337,6 +363,7 @@ class AnalysisService:
             "request_id": request_id,
             "image": {"width": original_w, "height": original_h},
             "orientation": orientation,
+            "regions": regions,
             "texts": texts,
             "timings_ms": timings,
         }
@@ -347,5 +374,6 @@ class AnalysisService:
             timings,
             started_total,
             texts_count=len(texts),
+            regions_count=len(regions),
         )
         return result

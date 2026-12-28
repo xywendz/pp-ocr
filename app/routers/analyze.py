@@ -97,11 +97,19 @@ async def ocr(
     file: UploadFile = File(...),
     threshold: Optional[float] = Form(None),
     enable_orientation: Optional[bool] = Form(None),
+    include_regions: bool = Form(True),
+    region_types: Optional[str] = Form(None),
+    layout_threshold: Optional[float] = Form(None),
 ):
     try:
         payload = await _read_upload(file)
         return _service(request).ocr_only(
-            payload, threshold=threshold, enable_orientation=enable_orientation
+            payload,
+            threshold=threshold,
+            enable_orientation=enable_orientation,
+            include_regions=include_regions,
+            region_types=_split_types(region_types),
+            layout_threshold=layout_threshold,
         )
     except Exception as exc:
         raise _handle_error(exc) from exc

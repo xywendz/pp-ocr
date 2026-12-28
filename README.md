@@ -155,6 +155,8 @@ curl -X POST http://127.0.0.1:8000/v1/layout -F "file=@test.png"
 curl -X POST http://127.0.0.1:8000/v1/ocr -F "file=@test.png"
 ```
 
+`/v1/ocr` 默认同时返回图片/图形区域坐标（`regions`，字段同 `/v1/layout`），并附带 `layout_ms` 耗时；不需要区域坐标时传 `include_regions=false` 可跳过版面检测、只做 OCR。区域筛选与阈值参数：`region_types`（默认 `image,chart,header_image,footer_image`）、`layout_threshold`（默认 0.5）。
+
 ### OCR 耗时统计
 
 每次 OCR 识别（`/v1/ocr`、`/v1/analyze` 的文字识别以及 WebSocket 关键帧）都会：
