@@ -104,6 +104,59 @@ def test_markdown_removes_internal_newline_and_keeps_ascii_spacing():
     assert service.build_markdown([], texts) == "第一行第二行\nHello World"
 
 
+def test_build_texts_merges_same_line_fragments():
+    service = MergeService()
+    detections = [
+        {
+            "text": "图中一共有(",
+            "score": 0.93,
+            "bbox": [99, 34, 482, 120],
+            "polygon": [[99, 34], [482, 34], [482, 120], [99, 120]],
+        },
+        {
+            "text": "个三角形，其中有(",
+            "score": 0.96,
+            "bbox": [614, 42, 1093, 119],
+            "polygon": [[614, 42], [1093, 42], [1093, 119], [614, 119]],
+        },
+        {
+            "text": "个钝角三角",
+            "score": 1.0,
+            "bbox": [1193, 40, 1500, 112],
+            "polygon": [[1193, 40], [1500, 40], [1500, 112], [1193, 112]],
+        },
+        {
+            "text": "形，(5",
+            "score": 0.97,
+            "bbox": [95, 136, 332, 242],
+            "polygon": [[95, 136], [332, 136], [332, 242], [95, 242]],
+        },
+        {
+            "text": ")个直角三角形",
+            "score": 0.95,
+            "bbox": [333, 149, 768, 233],
+            "polygon": [[333, 149], [768, 149], [768, 233], [333, 233]],
+        },
+        {
+            "text": "个锐角三角形。",
+            "score": 1.0,
+            "bbox": [923, 144, 1308, 223],
+            "polygon": [[923, 144], [1308, 144], [1308, 223], [923, 223]],
+        },
+    ]
+    texts = service.build_texts(detections, [])
+    assert [item["text"] for item in texts] == [
+        "图中一共有(个三角形，其中有(个钝角三角",
+        "形，(5)个直角三角形个锐角三角形。",
+    ]
+    assert [item["line"] for item in texts] == [0, 1]
+    assert texts[0]["bbox"] == [99.0, 34.0, 1500.0, 120.0]
+    assert texts[0]["score"] == 0.93
+    assert service.build_markdown([], texts) == (
+        "图中一共有(个三角形，其中有(个钝角三角\n形，(5)个直角三角形个锐角三角形。"
+    )
+
+
 def test_markdown_keeps_newline_after_punctuation():
     service = MergeService()
     texts = [

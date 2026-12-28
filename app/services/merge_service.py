@@ -136,6 +136,28 @@ class MergeService:
             for i, item in enumerate(detections)
         ]
 
+    @staticmethod
+    def _merge_line_items(items: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
+        """把同一视觉行的多个 OCR 片段合并为一条文本，避免一行被拆成多行。"""
+        parts: List[str] = []
+        for item in items:
+            part = str(item["text"]).strip()
+            if not part:
+                continue
+            if parts and _needs_space(parts[-1][-1], part[0]):
+                parts.append(" ")
+            parts.append(part)
+        x1 = min(float(item["bbox"][0]) for item in items)
+        y1 = min(float(item["bbox"][1]) for item in items)
+        x2 = max(float(item["bbox"][2]) for item in items)
+        y2 = max(float(item["bbox"][3]) for item in items)
+        return {
+            "text": clean_ocr_text("".join(parts)),
+            "score": min(float(item["score"]) for item in items),
+            "bbox": [x1, y1, x2, y2],
+            "polygon": [[x1, y1], [x2, y1], [x2, y2], [x1, y2]],
+        }
+
     def build_texts(
         self,
         detections: Sequence[Dict[str, Any]],
@@ -143,30 +165,51 @@ class MergeService:
         association_mode: str = "hybrid",
         text_in_region: str = "annotate",
     ) -> List[Dict[str, Any]]:
-        texts: List[Dict[str, Any]] = []
-        for i, item in enumerate(detections):
+        prepared: List[Dict[str, Any]] = []
+        for item in detections:
             cleaned = clean_ocr_text(str(item["text"]))
             if not cleaned:
                 continue
             polygon = [[float(x), float(y)] for x, y in item["polygon"]]
             bbox = [float(v) for v in item["bbox"]]
-            region_ref = self._match_region(bbox, polygon, regions, association_mode)
+            if text_in_region == "exclude":
+                region_ref = self._match_region(bbox, polygon, regions, association_mode)
+                if region_ref and region_ref["relation"] == "inside":
+                    continue
+            prepared.append(
+                {
+                    "text": cleaned,
+                    "score": float(item["score"]),
+                    "bbox": bbox,
+                    "polygon": polygon,
+                }
+            )
 
-            if text_in_region == "exclude" and region_ref and region_ref["relation"] == "inside":
+        texts: List[Dict[str, Any]] = []
+        for group in group_texts_into_lines(prepared):
+            merged = self._merge_line_items(group)
+            if not merged["text"]:
                 continue
-
+            region_ref = (
+                self._match_region(
+                    merged["bbox"], merged["polygon"], regions, association_mode
+                )
+                if text_in_region != "exclude"
+                else None
+            )
             text_item: Dict[str, Any] = {
-                "id": f"t{i + 1}",
-                "text": cleaned,
-                "score": float(item["score"]),
-                "bbox": bbox,
-                "polygon": polygon,
+                "id": f"t{len(texts) + 1}",
+                "text": merged["text"],
+                "score": merged["score"],
+                "bbox": merged["bbox"],
+                "polygon": merged["polygon"],
+                "line": len(texts),
             }
             if text_in_region == "annotate" and region_ref is not None:
                 text_item["region"] = region_ref
             texts.append(text_item)
 
-        return sort_texts_reading_order(texts)
+        return texts
 
     def _match_region(
         self,

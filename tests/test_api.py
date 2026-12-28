@@ -116,8 +116,7 @@ def test_ocr_output_is_formatted(monkeypatch):
         ocr = client.post("/v1/ocr", files=files, data={"enable_orientation": "false"})
         assert ocr.status_code == 200
         assert [item["text"] for item in ocr.json()["texts"]] == [
-            "中文测试",
-            "Hello World",
+            "中文测试Hello World",
             "完成。\n下一行",
         ]
 
