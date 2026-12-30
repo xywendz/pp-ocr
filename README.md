@@ -249,7 +249,7 @@ WebSocket 的 `stats` / 心跳消息中也会附带同样的 `ocr` 统计。日�
 
 - HTTP 接口 `/v1/analyze`、`/v1/layout`、`/v1/ocr`：请求头带 `Authorization: Bearer <token>`，或 `X-Auth-Token: <token>`；缺失或错误返回 `401`。
 - WebSocket `/v1/stream/ocr`：浏览器无法自定义请求头，使用 `ws://host/v1/stream/ocr?token=<token>`；非浏览器客户端也可带 `Authorization: Bearer <token>` 请求头；鉴权失败在握手阶段以 `1008` 关闭。
-- Web 页面（`/` 与 `/stream`）右上角提供 Auth Token 输入框，点击「保存」后写入浏览器 `localStorage`（键名 `pp_ocr_auth_token`），后续请求自动带上；点击「清除」删除本地 token。页面、静态资源与 `/health`、`/ready` 保持公开，便于设置 token 与容器健康检查。
+- Web 页面（`/` 与 `/stream`）右上角提供 Auth Token 输入框，点击「保存」后写入浏览器 `localStorage`（键名 `pp_ocr_auth_token`），后续请求自动带上；点击「清除」删除本地 token。页面、静态资源、`/health`、`/ready` 与只读统计接口 `/v1/stats` 保持公开，便于设置 token、容器健康检查与监控采集。
 
 ```bash
 curl -X POST http://127.0.0.1:8000/v1/analyze \

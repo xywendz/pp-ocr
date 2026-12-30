@@ -55,6 +55,10 @@ def test_public_paths_remain_accessible(secured_client):
     assert secured_client.get("/openapi.json").status_code == 200
     # /ready 在无模型时为 503，但不应被鉴权拦截为 401
     assert secured_client.get("/ready").status_code != 401
+    # /v1/stats 为公开只读监控接口
+    assert secured_client.get("/v1/stats").status_code == 200
+    assert secured_client.get("/v1/stats/").status_code == 200
+    assert secured_client.get("/v1/stats", headers={"Authorization": "Bearer wrong"}).status_code == 200
 
 
 def test_cors_preflight_not_blocked(secured_client):

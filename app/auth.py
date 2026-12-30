@@ -10,6 +10,8 @@ AUTH_HEADER = "Authorization"
 ALT_AUTH_HEADER = "X-Auth-Token"
 WS_TOKEN_QUERY = "token"
 UNAUTHORIZED_DETAIL = "未授权：缺少或无效的 Auth Token"
+# 公开只读监控接口，设置 AUTH_TOKEN 时也无需鉴权
+PUBLIC_API_PATHS = frozenset({"/v1/stats"})
 
 
 def token_from_headers(headers) -> Optional[str]:

@@ -16,7 +16,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from .auth import http_auth_required, unauthorized_response
+from .auth import PUBLIC_API_PATHS, http_auth_required, unauthorized_response
 from .config import get_settings
 from .routers import analyze, health, stream
 from .services.analysis_service import AnalysisService
@@ -79,11 +79,16 @@ async def request_log_middleware(request: Request, call_next):
 
 @app.middleware("http")
 async def auth_middleware(request: Request, call_next):
-    # 页面、静态资源、健康检查与 OpenAPI 保持公开，仅保护 /v1/* 接口
+    # 页面、静态资源、健康检查、OpenAPI 与公开监控接口保持公开，仅保护其余 /v1/* 接口
     settings = getattr(request.app.state, "settings", None) or get_settings()
-    if settings.auth_token and request.url.path.startswith("/v1/"):
-        if not http_auth_required(request, settings.auth_token):
-            return unauthorized_response()
+    path = request.url.path.rstrip("/") or "/"
+    if (
+        settings.auth_token
+        and path.startswith("/v1/")
+        and path not in PUBLIC_API_PATHS
+        and not http_auth_required(request, settings.auth_token)
+    ):
+        return unauthorized_response()
     return await call_next(request)
 
 
